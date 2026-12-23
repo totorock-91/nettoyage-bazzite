@@ -88,3 +88,7 @@ avec `--auto`, parce que des données peuvent s'y trouver ou que l'effet dure.
 | 1.3.2 | 2026-11-28 | Un disque bloqué ne fige plus le script au démarrage. « Disque branché mais pas monté » reconnu aussi quand Steam et `/etc/fstab` l'écrivent en `/mnt/…`. Chaque disque n'est sondé qu'une fois. L'aperçu d'une corbeille de plusieurs milliers d'éléments n'est plus vide. Plus d'en-tête de tableau sans conteneur Distrobox. |
 
 Avant la 1.3.2, l'historique n'a pas été gardé.
+
+## Licence
+
+MIT, voir `LICENSE`.
