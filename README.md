@@ -21,7 +21,9 @@ cd nettoyage-bazzite
 ./nettoyage-bazzite.sh --aide
 ```
 
-Il n'y a rien à installer : un seul fichier, qui se lance depuis son dossier.
+Il n'y a rien à installer : un seul fichier, qui se lance depuis son dossier
+(il est aussi dans la dernière
+[release](https://github.com/totorock-91/nettoyage-bazzite/releases/latest)).
 Ferme tes jeux et tes applis avant de nettoyer, et lance-le **sans** `sudo` :
 le mot de passe n'est demandé que pour les étapes système. Si un outil manque
 (`podman`, `brew`, Steam…), son étape est ignorée.
@@ -77,7 +79,7 @@ avec `--auto`, parce que des données peuvent s'y trouver ou que l'effet dure.
   `journalctl`, `ujust`) en tête du `PATH`. Vérifier avec `command -v` que
   chacune est bien la factice **avant** de lancer.
 - La version est à deux endroits, l'en-tête du script et `VERSION_SCRIPT` ; elle
-  prend sa ligne ci-dessous et son étiquette git (`v1.3.4`…).
+  prend sa ligne ci-dessous, son étiquette git (`v1.3.4`…) et sa release GitHub.
 
 ## Versions
 
