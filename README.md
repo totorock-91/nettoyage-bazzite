@@ -65,7 +65,8 @@ avec `--auto`, parce que des données peuvent s'y trouver ou que l'effet dure.
 - Une suppression n'est possible que dans des zones connues d'avance. Un
   chemin en `..` est refusé, comme un dossier qui contient une bibliothèque
   Steam ; un lien symbolique n'est jamais suivi.
-- Steam ouvert : aucune suppression de son côté.
+- Steam ouvert : aucune suppression de son côté, même s'il a été ouvert pendant
+  qu'une question attendait sa réponse.
 - Un disque qui ne répond plus est signalé et ignoré, il ne fige pas le script.
 - Chaque action acceptée, chaque suppression et chaque échec s'inscrit dans
   `~/.local/state/nettoyage-bazzite/<date>.log`.
@@ -85,7 +86,8 @@ avec `--auto`, parce que des données peuvent s'y trouver ou que l'effet dure.
 
 | version | date | ce qui a changé |
 |---|---|---|
-| **1.3.4** | 2026-12-23 | Aperçu d'une corbeille bien remplie quatre fois plus rapide (1 500 éléments : 8 s → 2 s). Un nom qui contient un retour à la ligne n'est compté qu'une fois, et un « %0A » dans un chemin d'origine ne décale plus les noms affichés en face des tailles. Script en droits 755 au lieu de 777. |
+| **1.3.5** | 2026-12-25 | Une mise à jour (`ujust update`) qui échoue est signalée : elle était annoncée comme réussie. Les préfixes Proton de jeux désinstallés qui contiennent un `steamapps` sans aucun jeu peuvent enfin être supprimés : la question était posée, puis la suppression refusée. Steam est revérifié juste avant chaque suppression de son côté. Un échec de la réparation Flatpak des applis de ton compte est affiché et inscrit au journal. Le script peut être chargé par un autre (`source`) sans rien lancer. |
+| 1.3.4 | 2026-12-23 | Aperçu d'une corbeille bien remplie quatre fois plus rapide (1 500 éléments : 8 s → 2 s). Un nom qui contient un retour à la ligne n'est compté qu'une fois, et un « %0A » dans un chemin d'origine ne décale plus les noms affichés en face des tailles. Script en droits 755 au lieu de 777. |
 | 1.3.3 | 2026-11-29 | La corbeille d'un second SSD interne est trouvée (Bazzite le monte dans `/run/media/system/<nom>`). Steam ouvert est reconnu aussi quand il lance son client 64 bits. Le bilan explique un « 0 o libérés » après une mise à jour ; libellé du journal corrigé. |
 | 1.3.2 | 2026-11-28 | Un disque bloqué ne fige plus le script au démarrage. « Disque branché mais pas monté » reconnu aussi quand Steam et `/etc/fstab` l'écrivent en `/mnt/…`. Chaque disque n'est sondé qu'une fois. L'aperçu d'une corbeille de plusieurs milliers d'éléments n'est plus vide. Plus d'en-tête de tableau sans conteneur Distrobox. |
 

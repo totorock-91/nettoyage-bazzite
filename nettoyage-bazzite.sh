@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  nettoyage-bazzite.sh — Analyse et nettoyage PRUDENT d'un PC sous Bazzite
-#  Version 1.3.4 — 2026-12-23
+#  Version 1.3.5 — 2026-12-25
 # =============================================================================
 #  Bazzite est une distribution « atomique » (Fedora Atomic + rpm-ostree) :
 #  le système (/usr) est une image en lecture seule, donc on ne nettoie PAS
@@ -26,7 +26,7 @@
 
 set -uo pipefail   # -u : erreur si variable non définie ; pipefail : une erreur dans un pipe est remontée
 shopt -s nullglob  # un motif comme dossier/* qui ne trouve rien donne une liste vide (et pas le texte du motif)
-VERSION_SCRIPT="1.3.4"
+VERSION_SCRIPT="1.3.5"
 
 # ---------------------------------------------------------------------------
 # Aide et choix du mode
@@ -209,6 +209,27 @@ chemin_dangereux() {
   [[ "$n" =~ ^/+$ || "$n" == "$HOME_REEL" || "$n" == */. || "$n" == */.. ]]
 }
 
+# Le dossier $1 contient-il des jeux Steam ou des versions de Proton ?
+# Exception : beaucoup de préfixes Proton ont un « steamapps » (dans pfx/drive_c/...) réduit à un minuscule
+# libraryfolders.vdf. Aucun jeu dedans : le compter rendait ces préfixes impossibles à supprimer.
+contient_steam() {
+  local s
+  while IFS= read -r -d '' s; do
+    if [[ "$s" == */pfx/drive_c/*/steamapps && -r "$s" && -x "$s" \
+          && -z "$(find "$s" -mindepth 1 ! -name libraryfolders.vdf -print -quit 2>/dev/null)" ]]; then continue; fi
+    return 0
+  done < <(find "$1" -maxdepth 6 -type d \( -name steamapps -o -name compatibilitytools.d \) -print0 2>/dev/null)
+  return 1
+}
+
+# Steam a pu être ouvert pendant qu'une question attendait sa réponse : on revérifie juste avant d'agir.
+# 0 = le chemin (normalisé) appartient à Steam et Steam tourne : il ne faut pas y toucher.
+steam_occupe() {
+  [[ "$1" == */steamapps/* || "$1" == */appcache/httpcache ]] || return 1
+  steam_ouvert || return 1
+  alerte "Refusé (Steam vient d'être ouvert) : $(court "$1")"
+}
+
 supprimer() {
   local n
   n="$(normaliser "$1")"
@@ -216,9 +237,10 @@ supprimer() {
   if ! autorise "$n" strict; then alerte "Refusé (zone protégée ou hors des zones prévues) : $n"; return 1; fi
   # Refus aussi si la cible CONTIENT des jeux Steam ou des versions de Proton
   # (ex : données d'un ancien Steam Flatpak restées dans ~/.var/app/com.valvesoftware.Steam).
-  if [[ -d "$n" && ! -L "$n" && -n "$(find "$n" -maxdepth 6 -type d \( -name steamapps -o -name compatibilitytools.d \) -print -quit 2>/dev/null)" ]]; then
+  if [[ -d "$n" && ! -L "$n" ]] && contient_steam "$n"; then
     alerte "Refusé (contient une bibliothèque Steam ou des versions de Proton) : $n"; return 1
   fi
+  if steam_occupe "$n"; then return 1; fi
   journaliser "SUPPRIMÉ : $n"
   # --one-file-system : si un autre disque est monté quelque part dedans, on ne descend pas dans ce disque
   rm -rf --one-file-system -- "$n" || { alerte "Suppression incomplète : $n"; journaliser "ÉCHEC : suppression incomplète de $n"; return 1; }
@@ -234,6 +256,7 @@ vider() {
   if ! autorise "$n" large; then
     alerte "Refusé (zone protégée ou hors des zones prévues) : $n"; return 1
   fi
+  if steam_occupe "$n"; then return 1; fi
   journaliser "VIDÉ : $n"
   # -xdev : même prudence que rm --one-file-system
   find "$n" -xdev -mindepth 1 -delete 2>/dev/null || { journaliser "ÉCHEC : vidage incomplet de $n"; return 1; }
@@ -358,13 +381,25 @@ MAJ_LANCEE=0   # 1 si « ujust update » a été lancé : ce qu'il télécharge 
 # =============================================================================
 # 0. Mises à jour (facultatif)
 # =============================================================================
+etat_service() { systemctl show -p ActiveState --value "$1" 2>/dev/null; }   # active, inactive, failed...
+
 section_maj() {
   titre "0. Mises à jour (facultatif)"
   info "Mettre à jour AVANT de nettoyer rend « inutiles » les anciens runtimes Flatpak et images : le nettoyage libère alors plus."
   if ! existe ujust; then info "ujust absent : étape ignorée."; return; fi
   if demander "Lancer 'ujust update' (système, Flatpak, Distrobox, Brew : peut durer un moment) ?"; then
     MAJ_LANCEE=1
-    executer "Mises à jour terminées (un redémarrage peut être nécessaire pour utiliser le nouveau système)" ujust update
+    # La recette de Bazzite passe l'affichage à jq et rend le code de jq : 0, même si la mise à jour a échoué.
+    # On demande donc à systemd comment s'est fini le service qui l'a faite (le même que choisit la recette :
+    # la mise à jour automatique si elle tourne déjà, sinon la manuelle).
+    local unite=uupd-manual.service
+    case "$(etat_service uupd.service)" in ""|inactive|failed) ;; *) unite=uupd.service ;; esac
+    if ujust update && [[ "$(etat_service "$unite")" != failed ]]; then
+      ok "Mises à jour terminées (un redémarrage peut être nécessaire pour utiliser le nouveau système)"
+    else
+      alerte "La mise à jour a échoué, en tout ou en partie. Détails : journalctl -e -u $unite"
+      journaliser "ÉCHEC : ujust update (voir journalctl -u $unite)"
+    fi
   fi
 }
 
@@ -447,8 +482,8 @@ section_flatpak() {
     executer "Runtimes inutilisés supprimés" flatpak uninstall --unused -y
   fi
   if demander "Réparer les installations Flatpak (flatpak repair : utile seulement si une appli Flatpak refuse de se lancer ou de se mettre à jour ; prend plusieurs minutes) ?"; then
-    flatpak repair --user 2>/dev/null
-    executer "Réparation Flatpak terminée" sudo flatpak repair --system
+    executer "Réparation Flatpak terminée (applis de ton compte)" flatpak repair --user
+    executer "Réparation Flatpak terminée (applis du système)" sudo flatpak repair --system
   fi
 
   local -A installees=()
@@ -502,7 +537,7 @@ section_flatpak() {
     # L'intégration navigateur de Plasma en recrée un par navigateur Flatpak connu (Edge, Chromium...) à chaque connexion.
     if [[ -z "$(find "$d" -mindepth 1 ! -type d -print -quit 2>/dev/null)" ]]; then vides+=("$id"); continue; fi
     # Jeux ou versions de Proton dedans (ex : ancien Steam Flatpak) : le garde-fou de supprimer() refuserait, on ne demande donc rien
-    if [[ -n "$(find "$d" -maxdepth 6 -type d \( -name steamapps -o -name compatibilitytools.d \) -print -quit 2>/dev/null)" ]]; then
+    if contient_steam "$d"; then
       steam_gardes+=("$id"); continue
     fi
     orphelins+=("$d"); t=$(octets "$d"); taille["$d"]=$t; total=$(( total + t ))
@@ -988,6 +1023,10 @@ section_steam() {
       [[ "$id" =~ ^[0-9]+$ ]] || continue
       (( 10#$id == 0 || 10#$id > 2147483647 )) && continue
       [[ -n "${installes[$id]:-}" ]] && continue
+      if contient_steam "$d"; then      # le garde-fou de supprimer() refuserait : on ne demande donc rien
+        info "Gardé : préfixe de l'appid $id (jeu désinstallé, mais il contient d'autres jeux Steam ou des versions de Proton : à trier à la main)."
+        continue
+      fi
       cd_orph+=("$d"); t=$(octets "$d"); taille["$d"]=$t; cd_total=$(( cd_total + t ))
       # Dans les préfixes récents, « My Documents » et « Application Data » ne sont que des LIENS
       # vers Documents et AppData/Roaming, et du ne suit pas les liens : on mesure les vrais dossiers.
@@ -1150,71 +1189,84 @@ section_divers() {
 # =============================================================================
 # Programme principal
 # =============================================================================
-decouvrir_steam
-
-titre "Nettoyage Bazzite $VERSION_SCRIPT — mode ${MODE^^}"
 # Valeur d'un champ de /etc/os-release (guillemets retirés)
 os_release() { sed -n "s/^$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" /etc/os-release 2>/dev/null | head -n1; }
-if grep -qi bazzite /etc/os-release 2>/dev/null; then
-  _os=$(os_release PRETTY_NAME); _ver=$(os_release VERSION)
-  [[ "$_os" != *[0-9]* && -n "$_ver" ]] && _os="$_os $_ver"     # Bazzite : PRETTY_NAME ne donne pas la version
-  info "Système : $_os"
-else
-  alerte "Ce système ne semble pas être Bazzite : les étapes absentes seront simplement ignorées."
-fi
-case "$MODE" in
-  analyse)
-    info "Mode ANALYSE : rien ne sera supprimé. Relance avec --nettoyer (ou --auto) pour agir." ;;
-  nettoyer)
-    info "Mode NETTOYAGE : chaque action te sera demandée. Entrée seule = NON."
-    info "Le mot de passe (sudo) sera demandé pour les étapes système."
-    info "Ferme tes jeux et tes applis avant de continuer." ;;
-  auto)
-    info "Mode AUTO : les nettoyages sans risque (caches, runtimes inutiles, logs...) sont faits sans question."
-    info "Tout ce qui peut contenir tes données (sauvegardes, corbeille, mises à jour...) reste soumis à ta confirmation."
-    info "Le mot de passe (sudo) sera demandé pour les étapes système."
-    info "Ferme tes jeux et tes applis avant de continuer." ;;
-esac
 
-# Disques concernés et espace libre au départ
-info "Espace disque :"
-declare -a MONTAGES=()
-for _p in "$HOME_REEL" "${STEAM_BIBLIOS[@]}"; do
-  _m=$(montage "$_p"); [[ -n "$_m" ]] || continue
-  ajouter_unique MONTAGES "$_m"
-done
-for _m in "${MONTAGES[@]}"; do
-  LIBRE_AVANT["$_m"]=$(libre "$_m")
-  df -h --output=target,size,used,avail,pcent -- "$_m" 2>/dev/null | tail -n1 | sed 's/^/    /'
-done
+# Ce que le mode choisi va faire, sous le titre
+annoncer_mode() {
+  case "$MODE" in
+    analyse)
+      info "Mode ANALYSE : rien ne sera supprimé. Relance avec --nettoyer (ou --auto) pour agir." ;;
+    nettoyer)
+      info "Mode NETTOYAGE : chaque action te sera demandée. Entrée seule = NON."
+      info "Le mot de passe (sudo) sera demandé pour les étapes système."
+      info "Ferme tes jeux et tes applis avant de continuer." ;;
+    auto)
+      info "Mode AUTO : les nettoyages sans risque (caches, runtimes inutiles, logs...) sont faits sans question."
+      info "Tout ce qui peut contenir tes données (sauvegardes, corbeille, mises à jour...) reste soumis à ta confirmation."
+      info "Le mot de passe (sudo) sera demandé pour les étapes système."
+      info "Ferme tes jeux et tes applis avant de continuer." ;;
+  esac
+}
 
-section_maj
-section_systeme
-section_flatpak
-section_conteneurs
-section_brew
-section_journaux
-section_caches
-section_corbeilles
-section_steam
-section_divers
+principal() {
+  local _os _ver _p _m _apres _gain
+  local -a MONTAGES=()
+  decouvrir_steam
 
-titre "Bilan"
-if [[ "$MODE" == "analyse" ]]; then
-  info "Espace récupérable mesuré (caches, orphelins, corbeilles, core dumps, temporaires Steam) : $(humain "$POTENTIEL")"
-  info "+ ce que libéreront Flatpak, Podman, Homebrew et les journaux (impossible à mesurer d'avance)."
-  astuce "Relance avec --nettoyer (ou --auto) pour agir."
-else
-  for _m in "${MONTAGES[@]}"; do
-    _apres=$(libre "$_m")
-    _gain=$(( ${_apres:-0} - ${LIBRE_AVANT[$_m]:-0} ))
-    (( _gain < 0 )) && _gain=0
-    ok "$_m : $(humain "$_gain") libérés (libre maintenant : $(humain "${_apres:-0}"))"
-  done
-  if (( MAJ_LANCEE )); then
-    info "La mise à jour (étape 0) a téléchargé un nouveau système et de nouvelles versions d'applis : elles prennent de la place,"
-    info "donc le gain affiché ci-dessus est plus petit que ce que le nettoyage a réellement libéré (il peut même afficher 0)."
+  titre "Nettoyage Bazzite $VERSION_SCRIPT — mode ${MODE^^}"
+  if grep -qi bazzite /etc/os-release 2>/dev/null; then
+    _os=$(os_release PRETTY_NAME); _ver=$(os_release VERSION)
+    [[ "$_os" != *[0-9]* && -n "$_ver" ]] && _os="$_os $_ver"     # Bazzite : PRETTY_NAME ne donne pas la version
+    info "Système : $_os"
+  else
+    alerte "Ce système ne semble pas être Bazzite : les étapes absentes seront simplement ignorées."
   fi
-  [[ -n "$LOG" && -s "$LOG" ]] && info "Journal de cette séance (actions acceptées, suppressions, échecs) : $(court "$LOG")"
-  astuce "Sur btrfs (le système de fichiers de Bazzite), l'espace libéré peut mettre quelques secondes à apparaître."
-fi
+  annoncer_mode
+
+  # Disques concernés et espace libre au départ
+  info "Espace disque :"
+  for _p in "$HOME_REEL" "${STEAM_BIBLIOS[@]}"; do
+    _m=$(montage "$_p"); [[ -n "$_m" ]] || continue
+    ajouter_unique MONTAGES "$_m"
+  done
+  for _m in "${MONTAGES[@]}"; do
+    LIBRE_AVANT["$_m"]=$(libre "$_m")
+    df -h --output=target,size,used,avail,pcent -- "$_m" 2>/dev/null | tail -n1 | sed 's/^/    /'
+  done
+
+  section_maj
+  section_systeme
+  section_flatpak
+  section_conteneurs
+  section_brew
+  section_journaux
+  section_caches
+  section_corbeilles
+  section_steam
+  section_divers
+
+  titre "Bilan"
+  if [[ "$MODE" == "analyse" ]]; then
+    info "Espace récupérable mesuré (caches, orphelins, corbeilles, core dumps, temporaires Steam) : $(humain "$POTENTIEL")"
+    info "+ ce que libéreront Flatpak, Podman, Homebrew et les journaux (impossible à mesurer d'avance)."
+    astuce "Relance avec --nettoyer (ou --auto) pour agir."
+  else
+    for _m in "${MONTAGES[@]}"; do
+      _apres=$(libre "$_m")
+      _gain=$(( ${_apres:-0} - ${LIBRE_AVANT[$_m]:-0} ))
+      (( _gain < 0 )) && _gain=0
+      ok "$_m : $(humain "$_gain") libérés (libre maintenant : $(humain "${_apres:-0}"))"
+    done
+    if (( MAJ_LANCEE )); then
+      info "La mise à jour (étape 0) a téléchargé un nouveau système et de nouvelles versions d'applis : elles prennent de la place,"
+      info "donc le gain affiché ci-dessus est plus petit que ce que le nettoyage a réellement libéré (il peut même afficher 0)."
+    fi
+    [[ -n "$LOG" && -s "$LOG" ]] && info "Journal de cette séance (actions acceptées, suppressions, échecs) : $(court "$LOG")"
+    astuce "Sur btrfs (le système de fichiers de Bazzite), l'espace libéré peut mettre quelques secondes à apparaître."
+  fi
+}
+
+# Lancé normalement : on y va. Chargé par un autre script (source nettoyage-bazzite.sh --nettoyer) :
+# les fonctions sont définies et rien ne démarre avant qu'il appelle « principal ».
+if [[ "${BASH_SOURCE[0]:-$0}" == "$0" ]]; then principal; fi
