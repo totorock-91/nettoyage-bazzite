@@ -75,3 +75,9 @@ mnt/disque/.Trash-1000/info/vieux.iso.trashinfo"
   d=$(sed -n "s/^#  Version $v — //p" "$PROJET/nettoyage-bazzite.sh"); [[ -n "$d" ]]
   grep -qF "| **$v** | $d |" "$PROJET/README.md"
 }
+
+@test "échecs : rappelés au bilan, inscrits au journal, code de sortie 2" {
+  run bac oui ECHEC=1 -- 'bash $S --nettoyer; r=$?; cat "$HOME"/.local/state/nettoyage-bazzite/*.log; exit $r'
+  egal "$status" 2; contient "étape(s) n'ont pas abouti :"
+  contient "  • sudo rpm-ostree cleanup -bm (code 1)"; contient "ÉCHEC : podman volume rm mesdonnees (code 1)"
+}

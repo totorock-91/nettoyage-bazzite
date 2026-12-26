@@ -48,6 +48,8 @@ uniquement pour les étapes système (rpm-ostree, journaux, core dumps,
 réparation Flatpak système) ; Flatpak peut aussi ouvrir sa propre fenêtre
 d'authentification pour les applis installées « pour tout le système ».
 Ferme tes jeux et tes applis avant de nettoyer.
+Code de sortie : 0 = tout va bien, 1 = le script n'a pas démarré (option refusée,
+lancé en root), 2 = au moins une étape acceptée n'a pas abouti (listée au Bilan).
 Astuce : ./nettoyage-bazzite.sh | tee rapport.txt  → garde une copie du rapport.
 EOF
 }
@@ -98,6 +100,11 @@ if [[ "$MODE" != "analyse" ]]; then
   if mkdir -p "$_dir_log" 2>/dev/null; then LOG="$_dir_log/$(date +%F_%H-%M-%S).log"; fi
 fi
 journaliser() { [[ -n "$LOG" ]] && printf '%s  %s\n' "$(date '+%F %T')" "$1" >>"$LOG"; return 0; }
+
+# Retient ce qui a été accepté mais n'a pas abouti : inscrit au journal, rappelé au Bilan, et code de sortie 2
+ECHECS=()
+noter_echec() { ECHECS+=("$1"); journaliser "ÉCHEC : $1"; }
+refuser() { alerte "Refusé ($1) : $2"; noter_echec "refusé ($1) : $2"; }
 
 # Taille réellement occupée sur le disque (en octets) d'un ou plusieurs chemins.
 # du -s : total d'un dossier ; -B1 : en octets. 0 si le chemin n'existe pas.
@@ -155,7 +162,7 @@ executer() {
   "$@"; rc=$?
   if (( rc == 0 )); then ok "$msg"; return 0; fi
   alerte "Échec de : $* (code $rc)"
-  journaliser "ÉCHEC (code $rc) : $*"
+  noter_echec "$* (code $rc)"
   return "$rc"
 }
 
@@ -233,39 +240,39 @@ jeu_non_steam() { (( ${#1} > 10 )) || (( 10#$1 > 2147483647 )); }
 steam_occupe() {
   [[ "$1" == */steamapps/* || "$1" == */appcache/httpcache ]] || return 1
   steam_ouvert || return 1
-  alerte "Refusé (Steam vient d'être ouvert) : $(court "$1")"
+  refuser "Steam vient d'être ouvert" "$(court "$1")"
 }
 
 supprimer() {
   local n
   n="$(normaliser "$1")"
-  if chemin_dangereux "$n"; then alerte "Refusé (chemin dangereux) : $1"; return 1; fi
-  if ! autorise "$n" strict; then alerte "Refusé (zone protégée ou hors des zones prévues) : $n"; return 1; fi
+  if chemin_dangereux "$n"; then refuser "chemin dangereux" "$1"; return 1; fi
+  if ! autorise "$n" strict; then refuser "zone protégée ou hors des zones prévues" "$n"; return 1; fi
   # Refus aussi si la cible CONTIENT des jeux Steam ou des versions de Proton
   # (ex : données d'un ancien Steam Flatpak restées dans ~/.var/app/com.valvesoftware.Steam).
   if [[ -d "$n" && ! -L "$n" ]] && contient_steam "$n"; then
-    alerte "Refusé (contient une bibliothèque Steam ou des versions de Proton) : $n"; return 1
+    refuser "contient une bibliothèque Steam ou des versions de Proton" "$n"; return 1
   fi
   if steam_occupe "$n"; then return 1; fi
   journaliser "SUPPRIMÉ : $n"
   # --one-file-system : si un autre disque est monté quelque part dedans, on ne descend pas dans ce disque
-  rm -rf --one-file-system -- "$n" || { alerte "Suppression incomplète : $n"; journaliser "ÉCHEC : suppression incomplète de $n"; return 1; }
+  rm -rf --one-file-system -- "$n" || { alerte "Suppression incomplète : $n"; noter_echec "suppression incomplète de $n"; return 1; }
 }
 
 # Vide un dossier (garde le dossier lui-même, supprime son contenu, fichiers cachés compris)
 vider() {
   local n
   n="$(normaliser "$1")"
-  if chemin_dangereux "$n"; then alerte "Refusé (chemin dangereux) : $1"; return 1; fi
-  if [[ -L "$n" ]]; then alerte "Ignoré (lien symbolique, on n'y touche pas) : $(court "$n")"; return 1; fi
+  if chemin_dangereux "$n"; then refuser "chemin dangereux" "$1"; return 1; fi
+  if [[ -L "$n" ]]; then alerte "Ignoré (lien symbolique, on n'y touche pas) : $(court "$n")"; noter_echec "ignoré (lien symbolique) : $n"; return 1; fi
   [[ -d "$n" ]] || return 0                                    # rien à vider
   if ! autorise "$n" large; then
-    alerte "Refusé (zone protégée ou hors des zones prévues) : $n"; return 1
+    refuser "zone protégée ou hors des zones prévues" "$n"; return 1
   fi
   if steam_occupe "$n"; then return 1; fi
   journaliser "VIDÉ : $n"
   # -xdev : même prudence que rm --one-file-system
-  find "$n" -xdev -mindepth 1 -delete 2>/dev/null || { journaliser "ÉCHEC : vidage incomplet de $n"; return 1; }
+  find "$n" -xdev -mindepth 1 -delete 2>/dev/null || { noter_echec "vidage incomplet de $n"; return 1; }
 }
 
 # Des éléments n'ont pas pu être supprimés (dossier protégé en écriture...) : on garde LEURS fiches .trashinfo,
@@ -419,7 +426,7 @@ section_maj() {
       ok "Mises à jour terminées (un redémarrage peut être nécessaire pour utiliser le nouveau système)"
     else
       alerte "La mise à jour a échoué, en tout ou en partie. Détails : journalctl -e -u $unite"
-      journaliser "ÉCHEC : ujust update (voir journalctl -u $unite)"
+      noter_echec "ujust update (voir journalctl -u $unite)"
     fi
   fi
 }
@@ -713,7 +720,7 @@ section_journaux() {
           && sudo systemctl restart systemd-journald; then
           ok "Limite de 500 Mo appliquée"
         else
-          alerte "Échec de la création de $conf"; journaliser "ÉCHEC : création de $conf"
+          alerte "Échec de la création de $conf"; noter_echec "création de $conf"
         fi
       fi
     fi
@@ -1229,7 +1236,7 @@ annoncer_mode() {
 }
 
 principal() {
-  local _os _ver _p _m _apres _gain
+  local _os _ver _p _m _apres _gain _e
   local -a MONTAGES=()
   decouvrir_steam
 
@@ -1281,9 +1288,15 @@ principal() {
       info "La mise à jour (étape 0) a téléchargé un nouveau système et de nouvelles versions d'applis : elles prennent de la place,"
       info "donc le gain affiché ci-dessus est plus petit que ce que le nettoyage a réellement libéré (il peut même afficher 0)."
     fi
+    if (( ${#ECHECS[@]} )); then
+      alerte "${#ECHECS[@]} étape(s) n'ont pas abouti :"
+      for _e in "${ECHECS[@]:0:10}"; do info "  • $_e"; done
+      (( ${#ECHECS[@]} > 10 )) && info "  … et $(( ${#ECHECS[@]} - 10 )) autre(s), voir le journal."
+    fi
     [[ -n "$LOG" && -s "$LOG" ]] && info "Journal de cette séance (actions acceptées, suppressions, échecs) : $(court "$LOG")"
     astuce "Sur btrfs (le système de fichiers de Bazzite), l'espace libéré peut mettre quelques secondes à apparaître."
   fi
+  (( ${#ECHECS[@]} == 0 )) || return 2
 }
 
 # Lancé normalement : on y va. Chargé par un autre script (source nettoyage-bazzite.sh --nettoyer) :

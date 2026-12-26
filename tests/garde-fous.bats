@@ -24,8 +24,8 @@ load bac-a-sable
 }
 
 @test "lien symbolique : supprimer retire le lien, vider n'y touche pas, la cible reste" {
-  run bac rien -- 'source $S --nettoyer; vider "$HOME/.cache/go-build" && echo VIDÉ; supprimer "$HOME/.cache/go-build"'
-  egal "$status" 0; sans VIDÉ; egal "$(disparus)" "home/.cache/go-build"
+  run bac rien -- 'source $S --nettoyer; vider "$HOME/.cache/go-build" && echo VIDÉ; echo "échecs : ${#ECHECS[@]}"; supprimer "$HOME/.cache/go-build"'
+  egal "$status" 0; sans VIDÉ; contient "échecs : 1"; egal "$(disparus)" "home/.cache/go-build"
 }
 
 @test "Steam ouvert pendant une question : la suppression est refusée" {
