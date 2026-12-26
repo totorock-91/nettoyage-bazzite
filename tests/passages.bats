@@ -26,7 +26,7 @@ mnt/disque/.Trash-1000/info/vieux.iso.trashinfo"
 @test "analyse : ne supprime rien et ne lance aucune commande qui agit" {
   run bac oui -- 'bash $S'
   egal "$status" 0; contient "mode ANALYSE"; contient "Bilan"; egal "$(disparus)" ""
-  run grep -E '^(sudo|ujust|tee)|uninstall|prune -|repair|volume rm|cleanup -bm|--vacuum' "$R/home/appels.log"
+  run grep -E '^(sudo|ujust)|uninstall|prune -|repair|volume rm|cleanup -bm|--vacuum' "$R/home/appels.log"
   egal "$output" ""
 }
 
@@ -42,8 +42,9 @@ mnt/disque/.Trash-1000/info/vieux.iso.trashinfo"
 }
 
 @test "--nettoyer, oui à tout : la liste prévue et rien d'autre" {
-  run bac oui -- 'bash $S --nettoyer'
+  run bac oui -- 'bash $S --nettoyer; r=$?; cat /etc/systemd/journald.conf.d/50-limite-taille.conf; exit $r'
   egal "$status" 0; egal "$(disparus)" "$TOUT"; contient "Journal de cette séance"
+  contient "Limite de 500 Mo appliquée"; contient $'[Journal]\nSystemMaxUse=500M'
 }
 
 @test "Steam ouvert : rien de Steam n'est supprimé" {

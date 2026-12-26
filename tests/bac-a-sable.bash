@@ -1,12 +1,12 @@
 # Bac à sable des tests : le script y tourne pour de vrai (suppressions comprises), mais
-# dans une racine vide montée par bubblewrap (bwrap). Ton dossier personnel, tes disques,
-# le réseau et les services du système n'y existent pas ; sudo, flatpak, podman, brew...
+# dans une racine vide montée par bubblewrap (bwrap) : seul /usr vient de la machine, en lecture
+# seule. Ton dossier personnel, tes disques, /etc, le réseau et les services n'y existent pas ; sudo, flatpak, podman, brew...
 # y sont remplacés par des commandes factices qui notent leurs appels dans ~/appels.log.
 # shellcheck shell=bash disable=SC2016   # les $ entre apostrophes sont pour les commandes factices, pas pour ce fichier
 
 PROJET="${PROJET:-$(cd "$BATS_TEST_DIRNAME/.." && pwd)}"   # PROJET=/autre/dossier : tester une autre version du script
 R="$BATS_TEST_TMPDIR/bac"
-FACTICES="sudo rpm-ostree flatpak podman distrobox brew journalctl ujust systemctl tee uv docker"
+FACTICES="sudo rpm-ostree flatpak podman distrobox brew journalctl ujust systemctl uv docker"
 
 # Un fichier de 1,5 Mo : au-dessus du seuil de 1 Mio sous lequel le script ignore un cache ou une corbeille
 gros() { mkdir -p "$(dirname "$1")"; head -c 1572864 /dev/zero >"$1"; }
@@ -67,7 +67,6 @@ preparer() {
   esac; exit ${ECHEC:-0}'
   factice ujust 'exit 0'      # comme la vraie recette : 0 même en cas d'\''échec'
   factice systemctl '[[ "$*" == *ActiveState* ]] && echo "${ETAT:-inactive}"; exit 0'
-  factice tee 'cat >/dev/null'
   factice uv 'exit 1'
   factice docker 'exit 0'
 
@@ -97,7 +96,7 @@ bac() {
   case "$reponse" in oui) reponse=o ;; entree) reponse="" ;; rien) reponse=- ;; esac
   { [[ "$reponse" == - ]] || yes "$reponse" 2>/dev/null; } | timeout 60 bwrap \
     --unshare-all --unshare-user --uid 1000 --gid 1000 --die-with-parent --new-session --cap-drop ALL \
-    --ro-bind /usr /usr --ro-bind /etc /etc --symlink usr/bin /bin --symlink usr/sbin /sbin \
+    --ro-bind /usr /usr --symlink ../usr/lib/os-release /etc/os-release --symlink usr/bin /bin --symlink usr/sbin /sbin \
     --symlink usr/lib /lib --symlink usr/lib64 /lib64 --dev /dev --proc /proc --tmpfs /tmp --dir /run \
     --bind "$R/home" /var/home/testeur --symlink var/home /home --bind "$R/mnt" /var/mnt --symlink var/mnt /mnt \
     --bind "$R/core" /var/lib/systemd/coredump --ro-bind "$R/faux" /faux --ro-bind "$PROJET" /projet \
