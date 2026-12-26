@@ -47,3 +47,10 @@ load bac-a-sable
   run bac rien -- 'source $S; humain 0; humain 512; humain 1048576; humain 1610612736; humain abc'
   egal "$output" $'0 o\n512 o\n1.0Mo\n1.5Go\n0 o'
 }
+
+@test "préfixe Proton : un jeu dans « SteamApps » (avec des majuscules) est reconnu" {
+  mv "$R/home/.local/share/Steam/steamapps/compatdata/400/pfx/drive_c/Program Files (x86)/Steam/"{steamapps,SteamApps}
+  run bac oui -- 'bash $S --nettoyer'
+  egal "$status" 0; contient "Gardé : préfixe de l'appid 400"
+  [[ -f "$R/home/.local/share/Steam/steamapps/compatdata/400/pfx/drive_c/Program Files (x86)/Steam/SteamApps/common/JeuWin/j.exe" ]]
+}

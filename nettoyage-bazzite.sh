@@ -212,13 +212,14 @@ chemin_dangereux() {
 # Le dossier $1 contient-il des jeux Steam ou des versions de Proton ?
 # Exception : beaucoup de préfixes Proton ont un « steamapps » (dans pfx/drive_c/...) réduit à un minuscule
 # libraryfolders.vdf. Aucun jeu dedans : le compter rendait ces préfixes impossibles à supprimer.
+# Majuscules ignorées : le Steam de Windows a longtemps nommé ce dossier « SteamApps ».
 contient_steam() {
   local s
   while IFS= read -r -d '' s; do
-    if [[ "$s" == */pfx/drive_c/*/steamapps && -r "$s" && -x "$s" \
-          && -z "$(find "$s" -mindepth 1 ! -name libraryfolders.vdf -print -quit 2>/dev/null)" ]]; then continue; fi
+    if [[ "${s,,}" == */pfx/drive_c/*/steamapps && -r "$s" && -x "$s" \
+          && -z "$(find "$s" -mindepth 1 ! -iname libraryfolders.vdf -print -quit 2>/dev/null)" ]]; then continue; fi
     return 0
-  done < <(find "$1" -maxdepth 6 -type d \( -name steamapps -o -name compatibilitytools.d \) -print0 2>/dev/null)
+  done < <(find "$1" -maxdepth 6 -type d \( -iname steamapps -o -iname compatibilitytools.d \) -print0 2>/dev/null)
   return 1
 }
 
