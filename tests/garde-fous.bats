@@ -1,0 +1,76 @@
+#!/usr/bin/env bats
+# shellcheck disable=SC2016   # les $ entre apostrophes sont lus dans le bac, pas ici
+# Les fonctions qui suppriment, appelées une par une.
+load bac-a-sable
+
+@test "supprimer : refuse les chemins dangereux et tout ce qui est hors zone" {
+  run bac rien -- 'source $S --nettoyer
+    for c in / "$HOME" "$HOME/.cache/.." "$HOME/.cache/." "$HOME/Documents" "$HOME/.cache/../Documents/precieux" \
+             "$HOME/.cache/go-build/these.odt" /etc/passwd; do
+      supprimer "$c" && echo "ACCEPTÉ : $c"; done; true'
+  egal "$status" 0; sans ACCEPTÉ; egal "$(disparus)" ""
+}
+
+@test "supprimer : jeux, userdata, config Steam et versions de Proton refusés même si leur zone est ouverte" {
+  run bac rien -- 'source $S --nettoyer; s="$HOME/.local/share/Steam"; autoriser_zone "$s"
+    for c in steamapps/common steamapps/common/JeuInstalle steamapps/compatdata userdata userdata/1 config compatibilitytools.d/GE-Proton; do
+      supprimer "$s/$c" && echo "ACCEPTÉ : $c"; done; true'
+  egal "$status" 0; sans ACCEPTÉ; egal "$(disparus)" ""
+}
+
+@test "supprimer : efface dans une zone prévue et l'inscrit au journal" {
+  run bac rien -- 'source $S --nettoyer; supprimer "$HOME/.cache/pip" && cat "$LOG"'
+  egal "$status" 0; contient "SUPPRIMÉ : /var/home/testeur/.cache/pip"; egal "$(disparus)" "home/.cache/pip/b"
+}
+
+@test "lien symbolique : supprimer retire le lien, vider n'y touche pas, la cible reste" {
+  run bac rien -- 'source $S --nettoyer; vider "$HOME/.cache/go-build" && echo VIDÉ; echo "échecs : ${#ECHECS[@]}"; supprimer "$HOME/.cache/go-build"'
+  egal "$status" 0; sans VIDÉ; contient "échecs : 1"; egal "$(disparus)" "home/.cache/go-build"
+}
+
+@test "Steam ouvert pendant une question : la suppression est refusée" {
+  run bac rien -- 'source $S --nettoyer; autoriser_zone "$HOME/.local/share/Steam/steamapps/compatdata"
+    cp /usr/bin/sleep /tmp/steam; /tmp/steam 20 & sleep 0.3
+    supprimer "$HOME/.local/share/Steam/steamapps/compatdata/200"; r=$?; kill %1; exit $r'
+  egal "$status" 1; contient "Steam vient d'être ouvert"; egal "$(disparus)" ""
+}
+
+@test "préfixe Proton : supprimable avec un steamapps sans jeu, gardé avec un jeu" {
+  run bac rien -- 'source $S --nettoyer; c="$HOME/.local/share/Steam/steamapps/compatdata"; autoriser_zone "$c"
+    v="$c/200/pfx/drive_c/Program Files (x86)/Steam/steamapps"; mkdir -p "$v"; echo x >"$v/libraryfolders.vdf"
+    supprimer "$c/200" || echo "REFUSÉ À TORT"; supprimer "$c/400" && echo "ACCEPTÉ À TORT"; true'
+  egal "$status" 0; sans "À TORT"
+  egal "$(disparus)" "home/.local/share/Steam/steamapps/compatdata/200/pfx/drive_c/users/steamuser/Documents/save"
+}
+
+@test "humain : octets lisibles" {
+  run bac rien -- 'source $S; humain 0; humain 512; humain 1048576; humain 1610612736; humain abc'
+  egal "$output" $'0 o\n512 o\n1.0Mo\n1.5Go\n0 o'
+}
+
+@test "préfixe Proton : un jeu dans « SteamApps » (avec des majuscules) est reconnu" {
+  mv "$R/home/.local/share/Steam/steamapps/compatdata/400/pfx/drive_c/Program Files (x86)/Steam/"{steamapps,SteamApps}
+  run bac oui -- 'bash $S --nettoyer'
+  egal "$status" 0; contient "Gardé : préfixe de l'appid 400"
+  [[ -f "$R/home/.local/share/Steam/steamapps/compatdata/400/pfx/drive_c/Program Files (x86)/Steam/SteamApps/common/JeuWin/j.exe" ]]
+}
+
+@test "raccourci non-Steam : reconnu aussi avec un numéro de 64 bits, ses sauvegardes restent" {
+  for d in compatdata shadercache; do
+    gros "$R/home/.local/share/Steam/steamapps/$d/13835058055282163712/pfx/drive_c/users/steamuser/Documents/save"
+  done
+  run bac oui -- 'bash $S --nettoyer'
+  egal "$status" 0
+  [[ -d "$R/home/.local/share/Steam/steamapps/compatdata/13835058055282163712" ]]
+  [[ -d "$R/home/.local/share/Steam/steamapps/shadercache/13835058055282163712" ]]
+  [[ ! -e "$R/home/.local/share/Steam/steamapps/compatdata/200" ]]      # un vrai orphelin part toujours
+}
+
+@test "corbeille : la fiche d'un élément impossible à supprimer est gardée, les autres partent" {
+  t="$R/home/.local/share/Trash"; gros "$t/files/verrou/dedans.bin"; chmod 555 "$t/files/verrou"
+  printf '[Trash Info]\nPath=/x/verrou\n' >"$t/info/verrou.trashinfo"; printf '[Trash Info]\nPath=/x/.cache\n' >"$t/info/.cache.trashinfo"
+  run bac oui -- 'bash $S --nettoyer'
+  contient "Corbeille partiellement vidée"
+  [[ -f "$t/files/verrou/dedans.bin" && -f "$t/info/verrou.trashinfo" ]]
+  [[ ! -e "$t/files/film.mkv" && ! -e "$t/info/film.mkv.trashinfo" && ! -e "$t/info/.cache.trashinfo" ]]
+}

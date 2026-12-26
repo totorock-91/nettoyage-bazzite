@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  nettoyage-bazzite.sh — Analyse et nettoyage PRUDENT d'un PC sous Bazzite
-#  Version 1.3.5 — 2026-12-25
+#  Version 1.3.6 — 2026-12-26
 # =============================================================================
 #  Bazzite est une distribution « atomique » (Fedora Atomic + rpm-ostree) :
 #  le système (/usr) est une image en lecture seule, donc on ne nettoie PAS
@@ -26,7 +26,7 @@
 
 set -uo pipefail   # -u : erreur si variable non définie ; pipefail : une erreur dans un pipe est remontée
 shopt -s nullglob  # un motif comme dossier/* qui ne trouve rien donne une liste vide (et pas le texte du motif)
-VERSION_SCRIPT="1.3.5"
+VERSION_SCRIPT="1.3.6"
 
 # ---------------------------------------------------------------------------
 # Aide et choix du mode
@@ -48,22 +48,24 @@ uniquement pour les étapes système (rpm-ostree, journaux, core dumps,
 réparation Flatpak système) ; Flatpak peut aussi ouvrir sa propre fenêtre
 d'authentification pour les applis installées « pour tout le système ».
 Ferme tes jeux et tes applis avant de nettoyer.
+Code de sortie : 0 = tout va bien, 1 = le script n'a pas démarré (option refusée,
+lancé en root), 2 = au moins une étape acceptée n'a pas abouti (listée au Bilan).
 Astuce : ./nettoyage-bazzite.sh | tee rapport.txt  → garde une copie du rapport.
 EOF
 }
 
 MODE="analyse"
-if (( $# > 1 )); then echo "Une seule option à la fois."; aide; exit 1; fi
+if (( $# > 1 )); then { echo "Une seule option à la fois."; aide; } >&2; exit 1; fi
 case "${1:-}" in
   ""|--analyse|-a)  MODE="analyse" ;;
   --nettoyer|-n)    MODE="nettoyer" ;;
   --auto)           MODE="auto" ;;
   --aide|-h|--help) aide; exit 0 ;;
-  *) echo "Option inconnue : $1"; aide; exit 1 ;;
+  *) { echo "Option inconnue : $1"; aide; } >&2; exit 1 ;;
 esac
 
 if [[ $EUID -eq 0 ]]; then
-  echo "Lance ce script SANS sudo : sinon il nettoierait le dossier de root au lieu du tien."
+  echo "Lance ce script SANS sudo : sinon il nettoierait le dossier de root au lieu du tien." >&2
   exit 1
 fi
 
@@ -98,6 +100,11 @@ if [[ "$MODE" != "analyse" ]]; then
   if mkdir -p "$_dir_log" 2>/dev/null; then LOG="$_dir_log/$(date +%F_%H-%M-%S).log"; fi
 fi
 journaliser() { [[ -n "$LOG" ]] && printf '%s  %s\n' "$(date '+%F %T')" "$1" >>"$LOG"; return 0; }
+
+# Retient ce qui a été accepté mais n'a pas abouti : inscrit au journal, rappelé au Bilan, et code de sortie 2
+ECHECS=()
+noter_echec() { ECHECS+=("$1"); journaliser "ÉCHEC : $1"; }
+refuser() { alerte "Refusé ($1) : $2"; noter_echec "refusé ($1) : $2"; }
 
 # Taille réellement occupée sur le disque (en octets) d'un ou plusieurs chemins.
 # du -s : total d'un dossier ; -B1 : en octets. 0 si le chemin n'existe pas.
@@ -155,7 +162,7 @@ executer() {
   "$@"; rc=$?
   if (( rc == 0 )); then ok "$msg"; return 0; fi
   alerte "Échec de : $* (code $rc)"
-  journaliser "ÉCHEC (code $rc) : $*"
+  noter_echec "$* (code $rc)"
   return "$rc"
 }
 
@@ -212,61 +219,82 @@ chemin_dangereux() {
 # Le dossier $1 contient-il des jeux Steam ou des versions de Proton ?
 # Exception : beaucoup de préfixes Proton ont un « steamapps » (dans pfx/drive_c/...) réduit à un minuscule
 # libraryfolders.vdf. Aucun jeu dedans : le compter rendait ces préfixes impossibles à supprimer.
+# Majuscules ignorées : le Steam de Windows a longtemps nommé ce dossier « SteamApps ».
 contient_steam() {
   local s
   while IFS= read -r -d '' s; do
-    if [[ "$s" == */pfx/drive_c/*/steamapps && -r "$s" && -x "$s" \
-          && -z "$(find "$s" -mindepth 1 ! -name libraryfolders.vdf -print -quit 2>/dev/null)" ]]; then continue; fi
+    if [[ "${s,,}" == */pfx/drive_c/*/steamapps && -r "$s" && -x "$s" \
+          && -z "$(find "$s" -mindepth 1 ! -iname libraryfolders.vdf -print -quit 2>/dev/null)" ]]; then continue; fi
     return 0
-  done < <(find "$1" -maxdepth 6 -type d \( -name steamapps -o -name compatibilitytools.d \) -print0 2>/dev/null)
+  done < <(find "$1" -maxdepth 6 -type d \( -iname steamapps -o -iname compatibilitytools.d \) -print0 2>/dev/null)
   return 1
 }
+
+# Le numéro $1 est-il celui d'un raccourci « jeu non-Steam » ? Leur appid dépasse 2147483647 (bit de poids fort à 1)
+# et ils n'ont pas d'appmanifest : il ne faut donc PAS les prendre pour des orphelins.
+# La longueur est testée d'abord : bash compte sur 64 bits signés, un numéro plus grand y devient négatif.
+jeu_non_steam() { (( ${#1} > 10 )) || (( 10#$1 > 2147483647 )); }
 
 # Steam a pu être ouvert pendant qu'une question attendait sa réponse : on revérifie juste avant d'agir.
 # 0 = le chemin (normalisé) appartient à Steam et Steam tourne : il ne faut pas y toucher.
 steam_occupe() {
   [[ "$1" == */steamapps/* || "$1" == */appcache/httpcache ]] || return 1
   steam_ouvert || return 1
-  alerte "Refusé (Steam vient d'être ouvert) : $(court "$1")"
+  refuser "Steam vient d'être ouvert" "$(court "$1")"
 }
 
 supprimer() {
   local n
   n="$(normaliser "$1")"
-  if chemin_dangereux "$n"; then alerte "Refusé (chemin dangereux) : $1"; return 1; fi
-  if ! autorise "$n" strict; then alerte "Refusé (zone protégée ou hors des zones prévues) : $n"; return 1; fi
+  if chemin_dangereux "$n"; then refuser "chemin dangereux" "$1"; return 1; fi
+  if ! autorise "$n" strict; then refuser "zone protégée ou hors des zones prévues" "$n"; return 1; fi
   # Refus aussi si la cible CONTIENT des jeux Steam ou des versions de Proton
   # (ex : données d'un ancien Steam Flatpak restées dans ~/.var/app/com.valvesoftware.Steam).
   if [[ -d "$n" && ! -L "$n" ]] && contient_steam "$n"; then
-    alerte "Refusé (contient une bibliothèque Steam ou des versions de Proton) : $n"; return 1
+    refuser "contient une bibliothèque Steam ou des versions de Proton" "$n"; return 1
   fi
   if steam_occupe "$n"; then return 1; fi
   journaliser "SUPPRIMÉ : $n"
   # --one-file-system : si un autre disque est monté quelque part dedans, on ne descend pas dans ce disque
-  rm -rf --one-file-system -- "$n" || { alerte "Suppression incomplète : $n"; journaliser "ÉCHEC : suppression incomplète de $n"; return 1; }
+  rm -rf --one-file-system -- "$n" || { alerte "Suppression incomplète : $n"; noter_echec "suppression incomplète de $n"; return 1; }
 }
 
 # Vide un dossier (garde le dossier lui-même, supprime son contenu, fichiers cachés compris)
 vider() {
   local n
   n="$(normaliser "$1")"
-  if chemin_dangereux "$n"; then alerte "Refusé (chemin dangereux) : $1"; return 1; fi
-  if [[ -L "$n" ]]; then alerte "Ignoré (lien symbolique, on n'y touche pas) : $(court "$n")"; return 1; fi
+  if chemin_dangereux "$n"; then refuser "chemin dangereux" "$1"; return 1; fi
+  if [[ -L "$n" ]]; then alerte "Ignoré (lien symbolique, on n'y touche pas) : $(court "$n")"; noter_echec "ignoré (lien symbolique) : $n"; return 1; fi
   [[ -d "$n" ]] || return 0                                    # rien à vider
   if ! autorise "$n" large; then
-    alerte "Refusé (zone protégée ou hors des zones prévues) : $n"; return 1
+    refuser "zone protégée ou hors des zones prévues" "$n"; return 1
   fi
   if steam_occupe "$n"; then return 1; fi
   journaliser "VIDÉ : $n"
   # -xdev : même prudence que rm --one-file-system
-  find "$n" -xdev -mindepth 1 -delete 2>/dev/null || { journaliser "ÉCHEC : vidage incomplet de $n"; return 1; }
+  find "$n" -xdev -mindepth 1 -delete 2>/dev/null || { noter_echec "vidage incomplet de $n"; return 1; }
+}
+
+# Des éléments n'ont pas pu être supprimés (dossier protégé en écriture...) : on garde LEURS fiches .trashinfo,
+# sinon Dolphin ne saurait plus où les restaurer. Les autres fiches partent.
+vider_fiches() {
+  local c="$1" n f nom
+  local -a partantes=()
+  n="$(normaliser "$c/info")"
+  if [[ -L "$n" || ! -d "$n" ]] || chemin_dangereux "$n" || ! autorise "$n" large; then return 1; fi
+  for f in "$n"/*.trashinfo "$n"/.[!.]*.trashinfo "$n"/..?*.trashinfo; do
+    nom=${f##*/}; nom=${nom%.trashinfo}
+    [[ -e "$c/files/$nom" || -L "$c/files/$nom" ]] || partantes+=("$f")
+  done
+  (( ${#partantes[@]} )) || return 0
+  journaliser "VIDÉ (sauf les fiches des éléments restants) : $n"
+  printf '%s\0' "${partantes[@]}" | xargs -0 rm -f --      # par stdin : des milliers de fiches dépasseraient la longueur maximale d'une commande
 }
 
 # Vide une corbeille en gardant sa structure (files/, info/) pour que Dolphin la retrouve
 vider_corbeille() {
   local c="$1" e=0
-  vider "$c/files" || e=1
-  vider "$c/info" || e=1
+  if vider "$c/files"; then vider "$c/info" || e=1; else e=1; vider_fiches "$c"; fi
   if [[ -e "$c/directorysizes" ]]; then supprimer "$c/directorysizes" || e=1; fi
   return "$e"
 }
@@ -392,13 +420,22 @@ section_maj() {
     # La recette de Bazzite passe l'affichage à jq et rend le code de jq : 0, même si la mise à jour a échoué.
     # On demande donc à systemd comment s'est fini le service qui l'a faite (le même que choisit la recette :
     # la mise à jour automatique si elle tourne déjà, sinon la manuelle).
-    local unite=uupd-manual.service
-    case "$(etat_service uupd.service)" in ""|inactive|failed) ;; *) unite=uupd.service ;; esac
+    local unite=uupd-manual.service en_route=0 debut
+    case "$(etat_service "$unite")" in ""|inactive|failed) ;; *) en_route=1 ;; esac
+    case "$(etat_service uupd.service)" in ""|inactive|failed) ;; *) unite=uupd.service; en_route=1 ;; esac
+    debut=$(date +%s)
     if ujust update && [[ "$(etat_service "$unite")" != failed ]]; then
-      ok "Mises à jour terminées (un redémarrage peut être nécessaire pour utiliser le nouveau système)"
+      # Autorisation refusée : le service ne démarre pas, et la recette rend 0 quand même. systemd oublie l'état d'un
+      # service dès qu'il a fini : la seule preuve qu'il a tourné est sa trace dans le journal du système.
+      if (( ! en_route )) && existe journalctl && [[ -z "$(journalctl -q -u "$unite" --since "@$debut" -n 1 -o cat 2>/dev/null)" ]]; then
+        alerte "La mise à jour ne semble pas avoir démarré (autorisation refusée ?) : aucune trace de $unite dans le journal du système."
+        noter_echec "ujust update (pas démarré ?)"
+      else
+        ok "Mises à jour terminées (un redémarrage peut être nécessaire pour utiliser le nouveau système)"
+      fi
     else
       alerte "La mise à jour a échoué, en tout ou en partie. Détails : journalctl -e -u $unite"
-      journaliser "ÉCHEC : ujust update (voir journalctl -u $unite)"
+      noter_echec "ujust update (voir journalctl -u $unite)"
     fi
   fi
 }
@@ -498,7 +535,7 @@ section_flatpak() {
   # Ceux des applis ouvertes sont laissés de côté (Discord & co tournent souvent en fond).
   local -A en_cours=()
   while IFS= read -r id; do [[ -n "$id" ]] && en_cours["$id"]=1; done < <(liste_flatpak_en_cours)
-  local -a caches_app=() ouvertes=()
+  local -a caches_app=() ouvertes=() deplacees=()
   local -A taille_c=()
   local total_c=0
   for d in "$HOME_REEL"/.var/app/*/cache; do
@@ -507,6 +544,8 @@ section_flatpak() {
     [[ -n "${installees[$id]:-}" ]] || continue     # appli désinstallée : traitée plus bas avec le reste de ses données
     t=$(octets "$d"); (( t >= 1048576 )) || continue
     if [[ -n "${en_cours[$id]:-}" ]]; then ouvertes+=("$id"); continue; fi
+    # Dossier d'appli déplacé (~/.var/app/<appli> est un lien vers un autre disque) : vider() le refuserait, on ne propose donc rien
+    if ! autorise "$(normaliser "$d")" strict; then deplacees+=("$id"); continue; fi
     caches_app+=("$d"); taille_c["$d"]=$t; total_c=$(( total_c + t ))
   done
   if (( ${#caches_app[@]} )); then
@@ -524,6 +563,9 @@ section_flatpak() {
   fi
   if (( ${#ouvertes[@]} )); then
     info "Caches laissés de côté car l'appli est ouverte : ${ouvertes[*]} (ferme-la puis relance pour les vider)."
+  fi
+  if (( ${#deplacees[@]} )); then
+    info "Caches laissés de côté car le dossier de l'appli a été déplacé (lien symbolique) : ${deplacees[*]} (à vider à la main)."
   fi
 
   # --- Données laissées dans ~/.var/app par des applis désinstallées
@@ -572,9 +614,14 @@ section_conteneurs() {
   if ! existe podman; then info "podman absent : étape ignorée."; return; fi
   info "Distrobox crée des conteneurs Podman (ex : une Ubuntu ou une Arch qui tourne dans ton Bazzite)."
   info "Les « images » téléchargées restent sur le disque même quand plus aucun conteneur ne les utilise."
-  podman system df 2>/dev/null | sed 's/^/    /'
+  local tailles boites
+  if tailles=$(podman system df 2>/dev/null); then
+    printf '    %s\n' "${tailles//$'\n'/$'\n'    }"
+  else
+    alerte "Podman n'arrive pas à mesurer la place prise (podman system df) ; le reste de cette étape n'en dépend pas. Sa réponse :"
+    info "  $(podman system df 2>&1 >/dev/null | tail -n1 | cut -c1-200)"
+  fi
   if existe distrobox; then
-    local boites
     boites=$(distrobox list 2>/dev/null)
     if [[ "$boites" == *$'\n'* ]]; then          # au moins une ligne sous l'en-tête « ID | NAME | STATUS | IMAGE »
       info "Tes conteneurs distrobox :"
@@ -679,7 +726,9 @@ section_journaux() {
   titre "5. Journaux système et rapports de plantage"
   if existe journalctl; then
     info "systemd-journald garde l'historique des logs ; par défaut il peut monter jusqu'à 10 % du disque (plafonné à 4 Go)."
-    info "$(journalctl --disk-usage 2>/dev/null)"
+    local usage; usage=$(journalctl --disk-usage 2>/dev/null)      # « Archived and active journals take up 504.3M in the file system. »
+    [[ "$usage" =~ take\ up\ ([0-9.,]+[A-Z]?)\ in ]] && usage="Les journaux occupent ${BASH_REMATCH[1]}."
+    [[ -n "$usage" ]] && info "$usage"
     if demander "Ne garder que les 2 dernières semaines de logs (sudo journalctl --vacuum-time=2weeks) ?" sur; then
       executer "Journaux allégés" sudo journalctl --vacuum-time=2weeks
     fi
@@ -692,7 +741,7 @@ section_journaux() {
           && sudo systemctl restart systemd-journald; then
           ok "Limite de 500 Mo appliquée"
         else
-          alerte "Échec de la création de $conf"; journaliser "ÉCHEC : création de $conf"
+          alerte "Échec de la création de $conf"; noter_echec "création de $conf"
         fi
       fi
     fi
@@ -742,15 +791,15 @@ CACHES_SURS=(
 section_caches() {
   titre "6. Caches de ton dossier perso"
   info "Un cache = des fichiers recréables (miniatures, paquets déjà téléchargés...). Les supprimer est sans danger."
+  # Une seule lecture du disque pour le total et les sous-dossiers : ~/.cache peut peser des centaines de Go.
+  # Le total est sur la première ligne, puisqu'il est au moins aussi gros que chaque sous-dossier (-k2 départage les égalités).
+  local t p mesures
+  mesures=$(du -D -B1 -d1 -- "$HOME_REEL/.cache" 2>/dev/null | sort -t $'\t' -k1,1rn -k2,2)
   # shellcheck disable=SC2088
-  info "~/.cache pèse $(humain "$(octets "$HOME_REEL/.cache")"). Les 10 plus gros sous-dossiers :"
-  local t p
-  local -a sous_dossiers=("$HOME_REEL"/.cache/*)
-  if (( ${#sous_dossiers[@]} )); then      # (sans ce test, « du » sans argument mesurerait le dossier courant)
-    du -s -B1 -- "${sous_dossiers[@]}" 2>/dev/null | sort -rn | head -n 10 | while IFS=$'\t' read -r t p; do
-      ligne "$(humain "$t")" "$(court "$p")"
-    done
-  fi
+  info "~/.cache pèse $(humain "${mesures%%$'\t'*}"). Les 10 plus gros sous-dossiers :"
+  while IFS=$'\t' read -r t p; do
+    [[ -n "$p" ]] && ligne "$(humain "$t")" "$(court "$p")"
+  done < <(sed 1d <<<"$mesures" | head -n 10)
 
   local e reste seuil chemin desc gpu_garde=0
   for e in "${CACHES_SURS[@]}"; do
@@ -908,7 +957,7 @@ section_corbeilles() {
     info "$(humain "$t")  $(court "$c") :"
     apercu_corbeille "$c" "${racine[$c]}"
     if demander "Vider cette corbeille ?"; then
-      if vider_corbeille "$c"; then ok "Corbeille vidée"; else alerte "Corbeille partiellement vidée"; fi
+      if vider_corbeille "$c"; then ok "Corbeille vidée"; else alerte "Corbeille partiellement vidée : ce qui reste (dossier protégé en écriture ?) peut toujours être restauré depuis Dolphin."; fi
     fi
   done
 }
@@ -1006,8 +1055,6 @@ section_steam() {
   local sc_total=0 sc_tout=0 cd_total=0 u
   local -a ds=()
 
-  # Les raccourcis « jeu non-Steam » ont un appid > 2147483647 (bit de poids fort à 1) :
-  # ils n'ont pas d'appmanifest, il ne faut donc PAS les prendre pour des orphelins.
   for b in "${STEAM_BIBLIOS[@]}"; do
     sc_tout=$(( sc_tout + $(octets "$b/steamapps/shadercache") ))
     (( detection )) || continue
@@ -1015,13 +1062,13 @@ section_steam() {
       d=${d%/}; id=${d##*/}
       [[ "$id" =~ ^[0-9]+$ ]] || continue
       [[ -n "${installes[$id]:-}" ]] && continue
-      (( 10#$id > 2147483647 )) && continue
+      jeu_non_steam "$id" && continue
       sc_orph+=("$d"); t=$(octets "$d"); taille["$d"]=$t; sc_total=$(( sc_total + t ))
     done
     for d in "$b"/steamapps/compatdata/*/; do
       d=${d%/}; id=${d##*/}
       [[ "$id" =~ ^[0-9]+$ ]] || continue
-      (( 10#$id == 0 || 10#$id > 2147483647 )) && continue
+      if (( 10#$id == 0 )) || jeu_non_steam "$id"; then continue; fi
       [[ -n "${installes[$id]:-}" ]] && continue
       if contient_steam "$d"; then      # le garde-fou de supprimer() refuserait : on ne demande donc rien
         info "Gardé : préfixe de l'appid $id (jeu désinstallé, mais il contient d'autres jeux Steam ou des versions de Proton : à trier à la main)."
@@ -1210,7 +1257,7 @@ annoncer_mode() {
 }
 
 principal() {
-  local _os _ver _p _m _apres _gain
+  local _os _ver _p _m _apres _gain _e
   local -a MONTAGES=()
   decouvrir_steam
 
@@ -1262,9 +1309,15 @@ principal() {
       info "La mise à jour (étape 0) a téléchargé un nouveau système et de nouvelles versions d'applis : elles prennent de la place,"
       info "donc le gain affiché ci-dessus est plus petit que ce que le nettoyage a réellement libéré (il peut même afficher 0)."
     fi
+    if (( ${#ECHECS[@]} )); then
+      alerte "${#ECHECS[@]} étape(s) n'ont pas abouti :"
+      for _e in "${ECHECS[@]:0:10}"; do info "  • $_e"; done
+      (( ${#ECHECS[@]} > 10 )) && info "  … et $(( ${#ECHECS[@]} - 10 )) autre(s), voir le journal."
+    fi
     [[ -n "$LOG" && -s "$LOG" ]] && info "Journal de cette séance (actions acceptées, suppressions, échecs) : $(court "$LOG")"
     astuce "Sur btrfs (le système de fichiers de Bazzite), l'espace libéré peut mettre quelques secondes à apparaître."
   fi
+  (( ${#ECHECS[@]} == 0 )) || return 2
 }
 
 # Lancé normalement : on y va. Chargé par un autre script (source nettoyage-bazzite.sh --nettoyer) :
