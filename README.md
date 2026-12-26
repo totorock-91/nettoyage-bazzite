@@ -69,16 +69,21 @@ avec `--auto`, parce que des données peuvent s'y trouver ou que l'effet dure.
   qu'une question attendait sa réponse.
 - Un disque qui ne répond plus est signalé et ignoré, il ne fige pas le script.
 - Chaque action acceptée, chaque suppression et chaque échec s'inscrit dans
-  `~/.local/state/nettoyage-bazzite/<date>.log`.
+  `~/.local/state/nettoyage-bazzite/<date>.log`. Le bilan rappelle ce qui n'a
+  pas abouti, et le code de sortie vaut alors 2 (1 si le script n'a pas
+  démarré, 0 si tout va bien).
 
 ## Après une modification
 
 - `shellcheck nettoyage-bazzite.sh` ne doit rien signaler.
-- Le mode analyse s'essaie sur la vraie machine. `--nettoyer` et `--auto`, qui
-  suppriment, seulement dans un bac à sable : un faux dossier personnel et des
-  commandes factices (`sudo`, `flatpak`, `podman`, `brew`, `rpm-ostree`,
-  `journalctl`, `ujust`) en tête du `PATH`. Vérifier avec `command -v` que
-  chacune est bien la factice **avant** de lancer.
+- `tests/lancer.sh` doit tout réussir, en une quinzaine de secondes. Il faut
+  [bats](https://github.com/bats-core/bats-core) (`brew install bats-core`) et
+  `bwrap`, déjà présent sur Bazzite. GitHub relance les deux à chaque PR.
+- Les tests suppriment pour de vrai, mais dans un bac à sable
+  (`tests/bac-a-sable.bash`) : une racine vide, un faux dossier personnel et des
+  commandes factices (`sudo`, `flatpak`, `podman`…). Il refuse de démarrer si
+  l'une d'elles n'est pas la factice. Un bug corrigé y gagne son test.
+- Sur la vraie machine, n'essayer que le mode analyse.
 - La version est à deux endroits, l'en-tête du script et `VERSION_SCRIPT` ; elle
   prend sa ligne ci-dessous, son étiquette git (`v1.3.4`…) et sa release GitHub.
 
@@ -86,7 +91,8 @@ avec `--auto`, parce que des données peuvent s'y trouver ou que l'effet dure.
 
 | version | date | ce qui a changé |
 |---|---|---|
-| **1.3.5** | 2026-12-25 | Une mise à jour (`ujust update`) qui échoue est signalée : elle était annoncée comme réussie. Les préfixes Proton de jeux désinstallés qui contiennent un `steamapps` sans aucun jeu peuvent enfin être supprimés : la question était posée, puis la suppression refusée. Steam est revérifié juste avant chaque suppression de son côté. Un échec de la réparation Flatpak des applis de ton compte est affiché et inscrit au journal. Le script peut être chargé par un autre (`source`) sans rien lancer. |
+| **1.3.6** | 2026-12-26 | Un jeu rangé dans un dossier « SteamApps » (avec des majuscules) d'un préfixe Proton est reconnu et gardé : il pouvait être supprimé avec le préfixe. Un raccourci « jeu non-Steam » au numéro très long (64 bits) n'est plus pris pour un jeu désinstallé. Corbeille vidée en partie : ce qui reste peut toujours être restauré. Les échecs sont rappelés au bilan, avec le code de sortie 2. Une mise à jour qui ne démarre pas est signalée. L'échec de `podman system df` est affiché. `~/.cache` n'est mesuré qu'une fois. Premiers tests automatiques. |
+| 1.3.5 | 2026-12-25 | Une mise à jour (`ujust update`) qui échoue est signalée : elle était annoncée comme réussie. Les préfixes Proton de jeux désinstallés qui contiennent un `steamapps` sans aucun jeu peuvent enfin être supprimés : la question était posée, puis la suppression refusée. Steam est revérifié juste avant chaque suppression de son côté. Un échec de la réparation Flatpak des applis de ton compte est affiché et inscrit au journal. Le script peut être chargé par un autre (`source`) sans rien lancer. |
 | 1.3.4 | 2026-12-23 | Aperçu d'une corbeille bien remplie quatre fois plus rapide (1 500 éléments : 8 s → 2 s). Un nom qui contient un retour à la ligne n'est compté qu'une fois, et un « %0A » dans un chemin d'origine ne décale plus les noms affichés en face des tailles. Script en droits 755 au lieu de 777. |
 | 1.3.3 | 2026-11-29 | La corbeille d'un second SSD interne est trouvée (Bazzite le monte dans `/run/media/system/<nom>`). Steam ouvert est reconnu aussi quand il lance son client 64 bits. Le bilan explique un « 0 o libérés » après une mise à jour ; libellé du journal corrigé. |
 | 1.3.2 | 2026-11-28 | Un disque bloqué ne fige plus le script au démarrage. « Disque branché mais pas monté » reconnu aussi quand Steam et `/etc/fstab` l'écrivent en `/mnt/…`. Chaque disque n'est sondé qu'une fois. L'aperçu d'une corbeille de plusieurs milliers d'éléments n'est plus vide. Plus d'en-tête de tableau sans conteneur Distrobox. |

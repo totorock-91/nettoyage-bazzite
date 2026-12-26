@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  nettoyage-bazzite.sh — Analyse et nettoyage PRUDENT d'un PC sous Bazzite
-#  Version 1.3.5 — 2026-12-25
+#  Version 1.3.6 — 2026-12-26
 # =============================================================================
 #  Bazzite est une distribution « atomique » (Fedora Atomic + rpm-ostree) :
 #  le système (/usr) est une image en lecture seule, donc on ne nettoie PAS
@@ -26,7 +26,7 @@
 
 set -uo pipefail   # -u : erreur si variable non définie ; pipefail : une erreur dans un pipe est remontée
 shopt -s nullglob  # un motif comme dossier/* qui ne trouve rien donne une liste vide (et pas le texte du motif)
-VERSION_SCRIPT="1.3.5"
+VERSION_SCRIPT="1.3.6"
 
 # ---------------------------------------------------------------------------
 # Aide et choix du mode
