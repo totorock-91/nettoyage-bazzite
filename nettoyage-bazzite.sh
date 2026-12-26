@@ -789,15 +789,15 @@ CACHES_SURS=(
 section_caches() {
   titre "6. Caches de ton dossier perso"
   info "Un cache = des fichiers recréables (miniatures, paquets déjà téléchargés...). Les supprimer est sans danger."
+  # Une seule lecture du disque pour le total et les sous-dossiers : ~/.cache peut peser des centaines de Go.
+  # Le total est sur la première ligne, puisqu'il est au moins aussi gros que chaque sous-dossier (-k2 départage les égalités).
+  local t p mesures
+  mesures=$(du -D -B1 -d1 -- "$HOME_REEL/.cache" 2>/dev/null | sort -t $'\t' -k1,1rn -k2,2)
   # shellcheck disable=SC2088
-  info "~/.cache pèse $(humain "$(octets "$HOME_REEL/.cache")"). Les 10 plus gros sous-dossiers :"
-  local t p
-  local -a sous_dossiers=("$HOME_REEL"/.cache/*)
-  if (( ${#sous_dossiers[@]} )); then      # (sans ce test, « du » sans argument mesurerait le dossier courant)
-    du -s -B1 -- "${sous_dossiers[@]}" 2>/dev/null | sort -rn | head -n 10 | while IFS=$'\t' read -r t p; do
-      ligne "$(humain "$t")" "$(court "$p")"
-    done
-  fi
+  info "~/.cache pèse $(humain "${mesures%%$'\t'*}"). Les 10 plus gros sous-dossiers :"
+  while IFS=$'\t' read -r t p; do
+    [[ -n "$p" ]] && ligne "$(humain "$t")" "$(court "$p")"
+  done < <(sed 1d <<<"$mesures" | head -n 10)
 
   local e reste seuil chemin desc gpu_garde=0
   for e in "${CACHES_SURS[@]}"; do

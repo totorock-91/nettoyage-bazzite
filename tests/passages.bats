@@ -102,3 +102,10 @@ mnt/disque/.Trash-1000/info/vieux.iso.trashinfo"
   egal "$status" 0; contient "a été déplacé (lien symbolique) : org.app.Deplacee"; sans "Refusé"; contient "Caches Flatpak vidés"
   [[ -f "$R/home/ailleurs/org.app.Deplacee/cache/a" ]]
 }
+
+@test "~/.cache : total et sous-dossiers mesurés en une seule lecture" {
+  printf '#!/bin/bash\n[[ "${@: -1}" == */.cache || "$*" == */.cache/appli* ]] && echo "du $*" >>"$HOME/appels.log"\nexec /usr/bin/du "$@"\n' >"$R/faux/du"; chmod 755 "$R/faux/du"
+  run bac rien -- 'source $S; section_caches; grep -c "^du" "$HOME/appels.log"'
+  # tailles à 0,1 près : selon le système de fichiers, un dossier compte pour 0 ou 4 Kio
+  [[ "$output" =~ /.cache\ pèse\ 4\.[56]Mo ]]; [[ "$output" =~ 1\.[56]Mo\ +\~/.cache/appli ]]; egal "${lines[-1]}" 1
+}
