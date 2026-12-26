@@ -420,10 +420,19 @@ section_maj() {
     # La recette de Bazzite passe l'affichage à jq et rend le code de jq : 0, même si la mise à jour a échoué.
     # On demande donc à systemd comment s'est fini le service qui l'a faite (le même que choisit la recette :
     # la mise à jour automatique si elle tourne déjà, sinon la manuelle).
-    local unite=uupd-manual.service
-    case "$(etat_service uupd.service)" in ""|inactive|failed) ;; *) unite=uupd.service ;; esac
+    local unite=uupd-manual.service en_route=0 debut
+    case "$(etat_service "$unite")" in ""|inactive|failed) ;; *) en_route=1 ;; esac
+    case "$(etat_service uupd.service)" in ""|inactive|failed) ;; *) unite=uupd.service; en_route=1 ;; esac
+    debut=$(date +%s)
     if ujust update && [[ "$(etat_service "$unite")" != failed ]]; then
-      ok "Mises à jour terminées (un redémarrage peut être nécessaire pour utiliser le nouveau système)"
+      # Autorisation refusée : le service ne démarre pas, et la recette rend 0 quand même. systemd oublie l'état d'un
+      # service dès qu'il a fini : la seule preuve qu'il a tourné est sa trace dans le journal du système.
+      if (( ! en_route )) && existe journalctl && [[ -z "$(journalctl -q -u "$unite" --since "@$debut" -n 1 -o cat 2>/dev/null)" ]]; then
+        alerte "La mise à jour ne semble pas avoir démarré (autorisation refusée ?) : aucune trace de $unite dans le journal du système."
+        noter_echec "ujust update (pas démarré ?)"
+      else
+        ok "Mises à jour terminées (un redémarrage peut être nécessaire pour utiliser le nouveau système)"
+      fi
     else
       alerte "La mise à jour a échoué, en tout ou en partie. Détails : journalctl -e -u $unite"
       noter_echec "ujust update (voir journalctl -u $unite)"

@@ -81,3 +81,12 @@ mnt/disque/.Trash-1000/info/vieux.iso.trashinfo"
   egal "$status" 2; contient "étape(s) n'ont pas abouti :"
   contient "  • sudo rpm-ostree cleanup -bm (code 1)"; contient "ÉCHEC : podman volume rm mesdonnees (code 1)"
 }
+
+@test "mise à jour : réussie, échouée ou jamais démarrée" {
+  run bac oui -- 'source $S --nettoyer; section_maj; echo "échecs : $(grep -c ÉCHEC "$LOG"; rm "$LOG")"'
+  contient "Mises à jour terminées"; contient "échecs : 0"
+  run bac oui ETAT=failed -- 'source $S --nettoyer; section_maj; echo "échecs : $(grep -c ÉCHEC "$LOG"; rm "$LOG")"'
+  sans "Mises à jour terminées"; contient "La mise à jour a échoué"; contient "échecs : 1"
+  run bac oui MAJ_TRACE=0 -- 'source $S --nettoyer; section_maj; echo "échecs : $(grep -c ÉCHEC "$LOG"; rm "$LOG")"'
+  sans "Mises à jour terminées"; contient "ne semble pas avoir démarré"; contient "échecs : 1"
+}
