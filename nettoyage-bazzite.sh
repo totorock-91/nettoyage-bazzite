@@ -535,7 +535,7 @@ section_flatpak() {
   # Ceux des applis ouvertes sont laissés de côté (Discord & co tournent souvent en fond).
   local -A en_cours=()
   while IFS= read -r id; do [[ -n "$id" ]] && en_cours["$id"]=1; done < <(liste_flatpak_en_cours)
-  local -a caches_app=() ouvertes=()
+  local -a caches_app=() ouvertes=() deplacees=()
   local -A taille_c=()
   local total_c=0
   for d in "$HOME_REEL"/.var/app/*/cache; do
@@ -544,6 +544,8 @@ section_flatpak() {
     [[ -n "${installees[$id]:-}" ]] || continue     # appli désinstallée : traitée plus bas avec le reste de ses données
     t=$(octets "$d"); (( t >= 1048576 )) || continue
     if [[ -n "${en_cours[$id]:-}" ]]; then ouvertes+=("$id"); continue; fi
+    # Dossier d'appli déplacé (~/.var/app/<appli> est un lien vers un autre disque) : vider() le refuserait, on ne propose donc rien
+    if ! autorise "$(normaliser "$d")" strict; then deplacees+=("$id"); continue; fi
     caches_app+=("$d"); taille_c["$d"]=$t; total_c=$(( total_c + t ))
   done
   if (( ${#caches_app[@]} )); then
@@ -561,6 +563,9 @@ section_flatpak() {
   fi
   if (( ${#ouvertes[@]} )); then
     info "Caches laissés de côté car l'appli est ouverte : ${ouvertes[*]} (ferme-la puis relance pour les vider)."
+  fi
+  if (( ${#deplacees[@]} )); then
+    info "Caches laissés de côté car le dossier de l'appli a été déplacé (lien symbolique) : ${deplacees[*]} (à vider à la main)."
   fi
 
   # --- Données laissées dans ~/.var/app par des applis désinstallées

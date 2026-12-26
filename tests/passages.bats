@@ -95,3 +95,10 @@ mnt/disque/.Trash-1000/info/vieux.iso.trashinfo"
   run bac rien PODMAN_DF_ECHEC=1 -- 'bash $S'
   egal "$status" 0; contient "Podman n'arrive pas à mesurer"; contient "Error: permission denied"; contient "docker.io/library/vieille:1"
 }
+
+@test "appli Flatpak déplacée par un lien : son cache est laissé de côté, sans fausse alerte" {
+  gros "$R/home/ailleurs/org.app.Deplacee/cache/a"; ln -s /var/home/testeur/ailleurs/org.app.Deplacee "$R/home/.var/app/org.app.Deplacee"
+  run bac oui -- 'bash $S --nettoyer'
+  egal "$status" 0; contient "a été déplacé (lien symbolique) : org.app.Deplacee"; sans "Refusé"; contient "Caches Flatpak vidés"
+  [[ -f "$R/home/ailleurs/org.app.Deplacee/cache/a" ]]
+}
