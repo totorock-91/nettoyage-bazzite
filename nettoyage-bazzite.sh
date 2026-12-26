@@ -55,17 +55,17 @@ EOF
 }
 
 MODE="analyse"
-if (( $# > 1 )); then echo "Une seule option à la fois."; aide; exit 1; fi
+if (( $# > 1 )); then { echo "Une seule option à la fois."; aide; } >&2; exit 1; fi
 case "${1:-}" in
   ""|--analyse|-a)  MODE="analyse" ;;
   --nettoyer|-n)    MODE="nettoyer" ;;
   --auto)           MODE="auto" ;;
   --aide|-h|--help) aide; exit 0 ;;
-  *) echo "Option inconnue : $1"; aide; exit 1 ;;
+  *) { echo "Option inconnue : $1"; aide; } >&2; exit 1 ;;
 esac
 
 if [[ $EUID -eq 0 ]]; then
-  echo "Lance ce script SANS sudo : sinon il nettoierait le dossier de root au lieu du tien."
+  echo "Lance ce script SANS sudo : sinon il nettoierait le dossier de root au lieu du tien." >&2
   exit 1
 fi
 
@@ -726,7 +726,9 @@ section_journaux() {
   titre "5. Journaux système et rapports de plantage"
   if existe journalctl; then
     info "systemd-journald garde l'historique des logs ; par défaut il peut monter jusqu'à 10 % du disque (plafonné à 4 Go)."
-    info "$(journalctl --disk-usage 2>/dev/null)"
+    local usage; usage=$(journalctl --disk-usage 2>/dev/null)      # « Archived and active journals take up 504.3M in the file system. »
+    [[ "$usage" =~ take\ up\ ([0-9.,]+[A-Z]?)\ in ]] && usage="Les journaux occupent ${BASH_REMATCH[1]}."
+    [[ -n "$usage" ]] && info "$usage"
     if demander "Ne garder que les 2 dernières semaines de logs (sudo journalctl --vacuum-time=2weeks) ?" sur; then
       executer "Journaux allégés" sudo journalctl --vacuum-time=2weeks
     fi

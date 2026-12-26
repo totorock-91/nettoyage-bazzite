@@ -109,3 +109,10 @@ mnt/disque/.Trash-1000/info/vieux.iso.trashinfo"
   # tailles à 0,1 près : selon le système de fichiers, un dossier compte pour 0 ou 4 Kio
   [[ "$output" =~ /.cache\ pèse\ 4\.[56]Mo ]]; [[ "$output" =~ 1\.[56]Mo\ +\~/.cache/appli ]]; egal "${lines[-1]}" 1
 }
+
+@test "journaux : taille annoncée en français ; erreurs d'option sur la sortie d'erreur" {
+  run bac rien -- 'source $S; section_journaux'
+  contient "Les journaux occupent 504.3M."; sans "Archived"
+  run bac rien -- 'bash $S --bidon 2>/dev/null'
+  egal "$status" 1; egal "$output" ""
+}
