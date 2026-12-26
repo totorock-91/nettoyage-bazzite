@@ -268,11 +268,26 @@ vider() {
   find "$n" -xdev -mindepth 1 -delete 2>/dev/null || { journaliser "ÉCHEC : vidage incomplet de $n"; return 1; }
 }
 
+# Des éléments n'ont pas pu être supprimés (dossier protégé en écriture...) : on garde LEURS fiches .trashinfo,
+# sinon Dolphin ne saurait plus où les restaurer. Les autres fiches partent.
+vider_fiches() {
+  local c="$1" n f nom
+  local -a partantes=()
+  n="$(normaliser "$c/info")"
+  if [[ -L "$n" || ! -d "$n" ]] || chemin_dangereux "$n" || ! autorise "$n" large; then return 1; fi
+  for f in "$n"/*.trashinfo "$n"/.[!.]*.trashinfo "$n"/..?*.trashinfo; do
+    nom=${f##*/}; nom=${nom%.trashinfo}
+    [[ -e "$c/files/$nom" || -L "$c/files/$nom" ]] || partantes+=("$f")
+  done
+  (( ${#partantes[@]} )) || return 0
+  journaliser "VIDÉ (sauf les fiches des éléments restants) : $n"
+  printf '%s\0' "${partantes[@]}" | xargs -0 rm -f --      # par stdin : des milliers de fiches dépasseraient la longueur maximale d'une commande
+}
+
 # Vide une corbeille en gardant sa structure (files/, info/) pour que Dolphin la retrouve
 vider_corbeille() {
   local c="$1" e=0
-  vider "$c/files" || e=1
-  vider "$c/info" || e=1
+  if vider "$c/files"; then vider "$c/info" || e=1; else e=1; vider_fiches "$c"; fi
   if [[ -e "$c/directorysizes" ]]; then supprimer "$c/directorysizes" || e=1; fi
   return "$e"
 }
@@ -914,7 +929,7 @@ section_corbeilles() {
     info "$(humain "$t")  $(court "$c") :"
     apercu_corbeille "$c" "${racine[$c]}"
     if demander "Vider cette corbeille ?"; then
-      if vider_corbeille "$c"; then ok "Corbeille vidée"; else alerte "Corbeille partiellement vidée"; fi
+      if vider_corbeille "$c"; then ok "Corbeille vidée"; else alerte "Corbeille partiellement vidée : ce qui reste (dossier protégé en écriture ?) peut toujours être restauré depuis Dolphin."; fi
     fi
   done
 }

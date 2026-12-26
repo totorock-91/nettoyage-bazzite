@@ -65,3 +65,12 @@ load bac-a-sable
   [[ -d "$R/home/.local/share/Steam/steamapps/shadercache/13835058055282163712" ]]
   [[ ! -e "$R/home/.local/share/Steam/steamapps/compatdata/200" ]]      # un vrai orphelin part toujours
 }
+
+@test "corbeille : la fiche d'un élément impossible à supprimer est gardée, les autres partent" {
+  t="$R/home/.local/share/Trash"; gros "$t/files/verrou/dedans.bin"; chmod 555 "$t/files/verrou"
+  printf '[Trash Info]\nPath=/x/verrou\n' >"$t/info/verrou.trashinfo"; printf '[Trash Info]\nPath=/x/.cache\n' >"$t/info/.cache.trashinfo"
+  run bac oui -- 'bash $S --nettoyer'
+  contient "Corbeille partiellement vidée"
+  [[ -f "$t/files/verrou/dedans.bin" && -f "$t/info/verrou.trashinfo" ]]
+  [[ ! -e "$t/files/film.mkv" && ! -e "$t/info/film.mkv.trashinfo" && ! -e "$t/info/.cache.trashinfo" ]]
+}
