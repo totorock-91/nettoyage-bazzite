@@ -609,9 +609,14 @@ section_conteneurs() {
   if ! existe podman; then info "podman absent : étape ignorée."; return; fi
   info "Distrobox crée des conteneurs Podman (ex : une Ubuntu ou une Arch qui tourne dans ton Bazzite)."
   info "Les « images » téléchargées restent sur le disque même quand plus aucun conteneur ne les utilise."
-  podman system df 2>/dev/null | sed 's/^/    /'
+  local tailles boites
+  if tailles=$(podman system df 2>/dev/null); then
+    printf '    %s\n' "${tailles//$'\n'/$'\n'    }"
+  else
+    alerte "Podman n'arrive pas à mesurer la place prise (podman system df) ; le reste de cette étape n'en dépend pas. Sa réponse :"
+    info "  $(podman system df 2>&1 >/dev/null | tail -n1 | cut -c1-200)"
+  fi
   if existe distrobox; then
-    local boites
     boites=$(distrobox list 2>/dev/null)
     if [[ "$boites" == *$'\n'* ]]; then          # au moins une ligne sous l'en-tête « ID | NAME | STATUS | IMAGE »
       info "Tes conteneurs distrobox :"

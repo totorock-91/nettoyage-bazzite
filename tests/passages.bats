@@ -90,3 +90,8 @@ mnt/disque/.Trash-1000/info/vieux.iso.trashinfo"
   run bac oui MAJ_TRACE=0 -- 'source $S --nettoyer; section_maj; echo "échecs : $(grep -c ÉCHEC "$LOG"; rm "$LOG")"'
   sans "Mises à jour terminées"; contient "ne semble pas avoir démarré"; contient "échecs : 1"
 }
+
+@test "podman system df en échec : dit clairement, et l'étape continue" {
+  run bac rien PODMAN_DF_ECHEC=1 -- 'bash $S'
+  egal "$status" 0; contient "Podman n'arrive pas à mesurer"; contient "Error: permission denied"; contient "docker.io/library/vieille:1"
+}
