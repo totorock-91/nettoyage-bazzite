@@ -223,6 +223,11 @@ contient_steam() {
   return 1
 }
 
+# Le numéro $1 est-il celui d'un raccourci « jeu non-Steam » ? Leur appid dépasse 2147483647 (bit de poids fort à 1)
+# et ils n'ont pas d'appmanifest : il ne faut donc PAS les prendre pour des orphelins.
+# La longueur est testée d'abord : bash compte sur 64 bits signés, un numéro plus grand y devient négatif.
+jeu_non_steam() { (( ${#1} > 10 )) || (( 10#$1 > 2147483647 )); }
+
 # Steam a pu être ouvert pendant qu'une question attendait sa réponse : on revérifie juste avant d'agir.
 # 0 = le chemin (normalisé) appartient à Steam et Steam tourne : il ne faut pas y toucher.
 steam_occupe() {
@@ -1007,8 +1012,6 @@ section_steam() {
   local sc_total=0 sc_tout=0 cd_total=0 u
   local -a ds=()
 
-  # Les raccourcis « jeu non-Steam » ont un appid > 2147483647 (bit de poids fort à 1) :
-  # ils n'ont pas d'appmanifest, il ne faut donc PAS les prendre pour des orphelins.
   for b in "${STEAM_BIBLIOS[@]}"; do
     sc_tout=$(( sc_tout + $(octets "$b/steamapps/shadercache") ))
     (( detection )) || continue
@@ -1016,13 +1019,13 @@ section_steam() {
       d=${d%/}; id=${d##*/}
       [[ "$id" =~ ^[0-9]+$ ]] || continue
       [[ -n "${installes[$id]:-}" ]] && continue
-      (( 10#$id > 2147483647 )) && continue
+      jeu_non_steam "$id" && continue
       sc_orph+=("$d"); t=$(octets "$d"); taille["$d"]=$t; sc_total=$(( sc_total + t ))
     done
     for d in "$b"/steamapps/compatdata/*/; do
       d=${d%/}; id=${d##*/}
       [[ "$id" =~ ^[0-9]+$ ]] || continue
-      (( 10#$id == 0 || 10#$id > 2147483647 )) && continue
+      if (( 10#$id == 0 )) || jeu_non_steam "$id"; then continue; fi
       [[ -n "${installes[$id]:-}" ]] && continue
       if contient_steam "$d"; then      # le garde-fou de supprimer() refuserait : on ne demande donc rien
         info "Gardé : préfixe de l'appid $id (jeu désinstallé, mais il contient d'autres jeux Steam ou des versions de Proton : à trier à la main)."

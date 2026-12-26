@@ -54,3 +54,14 @@ load bac-a-sable
   egal "$status" 0; contient "Gardé : préfixe de l'appid 400"
   [[ -f "$R/home/.local/share/Steam/steamapps/compatdata/400/pfx/drive_c/Program Files (x86)/Steam/SteamApps/common/JeuWin/j.exe" ]]
 }
+
+@test "raccourci non-Steam : reconnu aussi avec un numéro de 64 bits, ses sauvegardes restent" {
+  for d in compatdata shadercache; do
+    gros "$R/home/.local/share/Steam/steamapps/$d/13835058055282163712/pfx/drive_c/users/steamuser/Documents/save"
+  done
+  run bac oui -- 'bash $S --nettoyer'
+  egal "$status" 0
+  [[ -d "$R/home/.local/share/Steam/steamapps/compatdata/13835058055282163712" ]]
+  [[ -d "$R/home/.local/share/Steam/steamapps/shadercache/13835058055282163712" ]]
+  [[ ! -e "$R/home/.local/share/Steam/steamapps/compatdata/200" ]]      # un vrai orphelin part toujours
+}
