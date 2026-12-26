@@ -1,0 +1,26 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Fedora 45 est la base de Bazzite : mêmes versions de bash, coreutils et util-linux.
+    # --privileged : le bac à sable des tests (bubblewrap) doit pouvoir monter sa propre racine.
+    container:
+      image: fedora:45
+      options: --privileged
+    steps:
+      - name: Installer les outils
+        run: dnf -y --setopt=install_weak_deps=False install git ShellCheck bats bubblewrap procps-ng util-linux findutils diffutils gawk python3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: ShellCheck
+        run: shellcheck nettoyage-bazzite.sh tests/lancer.sh tests/*.bash tests/*.bats
+      - name: Tests
+        run: tests/lancer.sh
