@@ -67,13 +67,14 @@ avec `--auto`, parce que des données peuvent s'y trouver ou que l'effet dure.
   Steam ; un lien symbolique n'est jamais suivi.
 - Les données d'une appli Flatpak renommée par une mise à jour, ou abîmée, sont
   gardées : `flatpak list` ne donne plus son nom, mais elle s'en sert encore.
+- Ctrl+C arrête tout, à n'importe quelle étape.
 - Steam ouvert : aucune suppression de son côté, même s'il a été ouvert pendant
   qu'une question attendait sa réponse.
 - Un disque qui ne répond plus est signalé et ignoré, il ne fige pas le script.
 - Chaque action acceptée, chaque suppression et chaque échec s'inscrit dans
   `~/.local/state/nettoyage-bazzite/<date>.log`. Le bilan rappelle ce qui n'a
   pas abouti, et le code de sortie vaut alors 2 (1 si le script n'a pas
-  démarré, 0 si tout va bien).
+  démarré, 130 si tu l'as arrêté avec Ctrl+C, 0 si tout va bien).
 
 ## Après une modification
 

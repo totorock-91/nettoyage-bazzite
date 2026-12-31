@@ -117,3 +117,10 @@ mnt/disque/.Trash-1000/info/vieux.iso.trashinfo"
   run bac rien -- 'bash $S --bidon 2>/dev/null'
   egal "$status" 1; egal "$output" ""
 }
+
+@test "Ctrl+C pendant la mise à jour : tout s'arrête là, code de sortie 130" {
+  factice ujust 'trap "exit 130" INT; kill -INT 0; sleep 5'      # comme le vrai : il finit de lui-même au lieu d'être tué par le signal
+  # setsid : le signal touche le script et ses commandes, comme au clavier ; env : un test lancé en fond ignorerait Ctrl+C
+  run bac oui ETAT=activating -- 'setsid -w env --default-signal=INT bash $S --nettoyer; r=$?; cat "$HOME"/.local/state/nettoyage-bazzite/*.log; exit $r'
+  egal "$status" 130; contient "Interrompu (Ctrl+C)"; contient "continue toute seule"; contient "INTERROMPU"; egal "$(disparus)" ""
+}

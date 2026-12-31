@@ -49,7 +49,8 @@ réparation Flatpak système) ; Flatpak peut aussi ouvrir sa propre fenêtre
 d'authentification pour les applis installées « pour tout le système ».
 Ferme tes jeux et tes applis avant de nettoyer.
 Code de sortie : 0 = tout va bien, 1 = le script n'a pas démarré (option refusée,
-lancé en root), 2 = au moins une étape acceptée n'a pas abouti (listée au Bilan).
+lancé en root), 2 = au moins une étape acceptée n'a pas abouti (listée au Bilan),
+130 = arrêté avec Ctrl+C.
 Astuce : ./nettoyage-bazzite.sh | tee rapport.txt  → garde une copie du rapport.
 EOF
 }
@@ -1273,7 +1274,21 @@ annoncer_mode() {
   esac
 }
 
+# Ctrl+C arrête tout. Sans ce piège, bash passe à l'étape suivante quand la commande interrompue finit d'elle-même
+# (ujust et brew rendent 130) au lieu d'être tuée par le signal.
+interrompre() {
+  printf '\n'
+  alerte "Interrompu (Ctrl+C) : le script s'arrête ici."
+  if [[ "$(etat_service uupd-manual.service)$(etat_service uupd.service)" == *activating* ]]; then
+    info "La mise à jour du système, elle, continue toute seule en arrière-plan."
+  fi
+  journaliser "INTERROMPU (Ctrl+C)"
+  [[ -n "$LOG" && -s "$LOG" ]] && info "Ce qui a été fait avant : $(court "$LOG")"
+  exit 130
+}
+
 principal() {
+  trap interrompre INT
   local _os _ver _p _m _apres _gain _e
   local -a MONTAGES=()
   decouvrir_steam
