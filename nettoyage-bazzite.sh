@@ -184,7 +184,11 @@ ajouter_unique() {
 # si la cible est un lien symbolique, on supprime le lien, jamais ce vers quoi il pointe.
 HOME_REEL=$(realpath -- "$HOME")
 ZONES_AUTORISEES=()
-autoriser_zone() { ajouter_unique ZONES_AUTORISEES "$(realpath -m -- "$1")"; }
+autoriser_zone() {
+  local z
+  z=$(realpath -m -- "$1")
+  [[ "$z" == /?* ]] && ajouter_unique ZONES_AUTORISEES "$z"      # vide (realpath en échec) ou « / » : tout le disque serait autorisé
+}
 for _z in "$HOME_REEL/.cache" "$HOME_REEL/.npm" "$HOME_REEL/.cargo/registry" \
           "$HOME_REEL/.nv" "$HOME_REEL/.var/app" "$HOME_REEL/.local/share/Trash"; do
   autoriser_zone "$_z"
