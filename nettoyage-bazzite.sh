@@ -459,7 +459,8 @@ section_maj() {
 # 1. Système de base : rpm-ostree
 # =============================================================================
 # Petit programme Python (python3 est présent sur Bazzite) qui lit l'état
-# rpm-ostree au format JSON et l'affiche lisiblement.
+# rpm-ostree au format JSON et l'affiche lisiblement. Partout, « python3 -I » : sans -I, un fichier json.py
+# qui se trouve dans le dossier courant (celui où tu fais un clic droit dans Dolphin) serait exécuté.
 # Dernière ligne = « @@ nb_déploiements nb_épinglés nb_secours ».
 PY_DEPLOIEMENTS=$(cat <<'PY'
 import json, sys
@@ -498,7 +499,7 @@ section_systeme() {
 
   local sortie="" pin=0 secours=0 _
   if existe python3; then
-    sortie=$(rpm-ostree status --json 2>/dev/null | python3 -c "$PY_DEPLOIEMENTS" 2>/dev/null) || sortie=""
+    sortie=$(rpm-ostree status --json 2>/dev/null | python3 -I -c "$PY_DEPLOIEMENTS" 2>/dev/null) || sortie=""
   fi
   if [[ -n "$sortie" ]]; then
     read -r _ _ pin secours <<<"$(tail -n1 <<<"$sortie")"
@@ -856,7 +857,7 @@ section_caches() {
 # Sans python3, ils restent tels quels.
 decoder_url() {
   if existe python3; then
-    python3 -c 'import sys, urllib.parse
+    python3 -I -c 'import sys, urllib.parse
 for l in sys.stdin: print(urllib.parse.unquote(l.rstrip("\n")).replace("\n", "?"))' 2>/dev/null
   else
     cat

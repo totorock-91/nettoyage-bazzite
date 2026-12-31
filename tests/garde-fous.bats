@@ -85,3 +85,9 @@ load bac-a-sable
   [[ -f "$R/home/.var/app/org.app.Ancienne/data/sauvegarde" && -f "$R/home/.var/app/org.app.Abimee/data/sauvegarde" ]]
   [[ ! -e "$R/home/.var/app/org.app.Ancien" && ! -e "$R/home/.var/app/org.vieille.Appli" ]]      # « Ancien » : un nom seulement ressemblant
 }
+
+@test "un json.py ou un urllib.py dans le dossier courant n'est pas exécuté" {
+  mkdir "$R/home/clic"; for m in json urllib; do echo 'open("/home/testeur/EXECUTE", "w")' >"$R/home/clic/$m.py"; done
+  run bac oui -- 'cd ~/clic && bash $S --nettoyer'
+  egal "$status" 0; [[ ! -e "$R/home/EXECUTE" ]]; contient "● actuel (celui qui tourne)"; contient "iso/vieux disque.iso"
+}
