@@ -65,6 +65,8 @@ avec `--auto`, parce que des données peuvent s'y trouver ou que l'effet dure.
 - Une suppression n'est possible que dans des zones connues d'avance. Un
   chemin en `..` est refusé, comme un dossier qui contient une bibliothèque
   Steam ; un lien symbolique n'est jamais suivi.
+- Les données d'une appli Flatpak renommée par une mise à jour, ou abîmée, sont
+  gardées : `flatpak list` ne donne plus son nom, mais elle s'en sert encore.
 - Steam ouvert : aucune suppression de son côté, même s'il a été ouvert pendant
   qu'une question attendait sa réponse.
 - Un disque qui ne répond plus est signalé et ignoré, il ne fige pas le script.

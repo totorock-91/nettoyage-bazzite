@@ -308,6 +308,20 @@ liste_flatpak() {
   flatpak list --app --columns=application 2>/dev/null | grep -E '^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$' || true
 }
 
+# Dit pourquoi garder ~/.var/app/$1 quand « flatpak list » ne donne pas ce nom ; rien, et 1, si l'appli est bien désinstallée.
+#  - Appli renommée par une mise à jour : ses données ne passent sous le nouveau nom qu'à son premier lancement. D'ici là,
+#    seul le fichier « deploy » de la nouvelle cite l'ancien nom (-z : les textes y sont séparés par des octets nuls).
+#  - Appli abîmée : « flatpak list » la saute sans rien dire, mais son dossier d'installation est encore là.
+encore_installee() {
+  local base f
+  for base in /var/lib/flatpak/app "$HOME_REEL/.local/share/flatpak/app"; do
+    if [[ -e "$base/$1" ]]; then echo "appli installée mais abîmée : « flatpak list » ne la voit plus"; return 0; fi
+    f=$(grep -lzxsF -- "$1" /dev/null "$base"/*/*/*/active/deploy | head -n1)      # /dev/null : sans aucun fichier, grep lirait le clavier
+    if [[ -n "$f" ]]; then f=${f#"$base"/}; echo "une mise à jour a renommé cette appli en ${f%%/*}, qui reprend ces données à son premier lancement"; return 0; fi
+  done
+  return 1
+}
+
 # Applis Flatpak en cours d'exécution (une par ligne ; une appli peut apparaître plusieurs fois)
 liste_flatpak_en_cours() {
   flatpak ps --columns=application 2>/dev/null | grep -E '^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$' || true
@@ -569,7 +583,8 @@ section_flatpak() {
   fi
 
   # --- Données laissées dans ~/.var/app par des applis désinstallées
-  local -a orphelins=() vides=() steam_gardes=()
+  local -a orphelins=() vides=() steam_gardes=() gardees=()
+  local raison
   local -A taille=()
   total=0
   for d in "$HOME_REEL"/.var/app/*/; do
@@ -578,6 +593,7 @@ section_flatpak() {
     # Dossier sans aucun fichier (au plus des sous-dossiers vides) : rien à perdre ni à gagner, on ne demande rien.
     # L'intégration navigateur de Plasma en recrée un par navigateur Flatpak connu (Edge, Chromium...) à chaque connexion.
     if [[ -z "$(find "$d" -mindepth 1 ! -type d -print -quit 2>/dev/null)" ]]; then vides+=("$id"); continue; fi
+    if raison=$(encore_installee "$id"); then gardees+=("$id ($raison)"); continue; fi
     # Jeux ou versions de Proton dedans (ex : ancien Steam Flatpak) : le garde-fou de supprimer() refuserait, on ne demande donc rien
     if contient_steam "$d"; then
       steam_gardes+=("$id"); continue
@@ -587,6 +603,7 @@ section_flatpak() {
   if (( ${#vides[@]} )); then
     info "${#vides[@]} dossier(s) vide(s) d'applis désinstallées ignoré(s) dans ~/.var/app : aucun fichier dedans (Plasma en recrée un par navigateur Flatpak à chaque connexion)."
   fi
+  for id in "${gardees[@]}"; do info "Gardé : ~/.var/app/$id."; done
   for id in "${steam_gardes[@]}"; do
     info "Gardé : ~/.var/app/$id (appli désinstallée, mais il contient des jeux Steam ou des versions de Proton : à trier à la main)."
   done
