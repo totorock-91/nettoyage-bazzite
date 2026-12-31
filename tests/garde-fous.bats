@@ -75,6 +75,14 @@ load bac-a-sable
   [[ ! -e "$t/files/film.mkv" && ! -e "$t/info/film.mkv.trashinfo" && ! -e "$t/info/.cache.trashinfo" ]]
 }
 
+@test "jeu Steam au fond d'une bouteille de Bottles : gardé ; un steamapps sans jeu, à la même profondeur, ne bloque rien" {
+  b="$R/home/.var/app/com.usebottles.bottles/data/bottles/bottles/Jeux/drive_c/Program Files (x86)/Steam/steamapps/common/JeuWin/j.exe"; gros "$b"
+  v="$R/home/.var/app/org.autre.Wine/data/prefixes/x/un/drive_c/Program Files (x86)/Steam/steamapps"; mkdir -p "$v"; echo x >"$v/libraryfolders.vdf"
+  run bac oui -- 'bash $S --nettoyer'
+  egal "$status" 0; contient "Gardé : ~/.var/app/com.usebottles.bottles"
+  [[ -f "$b" && ! -e "$R/home/.var/app/org.autre.Wine" ]]
+}
+
 @test "appli Flatpak renommée par une mise à jour, ou abîmée : ses données restent ; une vraie désinstallée part" {
   a="$R/home/.local/share/flatpak/app"; mkdir -p "$a/org.app.Installee/x86_64/stable/active" "$a/org.app.Abimee"
   printf 'previous-ids\0\0\0\0org.app.Ancienne\0\021\0as' >"$a/org.app.Installee/x86_64/stable/active/deploy"      # extrait d'un vrai fichier
