@@ -74,3 +74,34 @@ load bac-a-sable
   [[ -f "$t/files/verrou/dedans.bin" && -f "$t/info/verrou.trashinfo" ]]
   [[ ! -e "$t/files/film.mkv" && ! -e "$t/info/film.mkv.trashinfo" && ! -e "$t/info/.cache.trashinfo" ]]
 }
+
+@test "jeu Steam au fond d'une bouteille de Bottles : gardé ; un steamapps sans jeu, à la même profondeur, ne bloque rien" {
+  b="$R/home/.var/app/com.usebottles.bottles/data/bottles/bottles/Jeux/drive_c/Program Files (x86)/Steam/steamapps/common/JeuWin/j.exe"; gros "$b"
+  v="$R/home/.var/app/org.autre.Wine/data/prefixes/x/un/drive_c/Program Files (x86)/Steam/steamapps"; mkdir -p "$v"; echo x >"$v/libraryfolders.vdf"
+  run bac oui -- 'bash $S --nettoyer'
+  egal "$status" 0; contient "Gardé : ~/.var/app/com.usebottles.bottles"
+  [[ -f "$b" && ! -e "$R/home/.var/app/org.autre.Wine" ]]
+}
+
+@test "zone au chemin illisible (realpath en échec) : n'autorise rien de plus" {
+  run bac rien -- 'source $S --nettoyer; realpath() { return 1; }; autoriser_zone /x; unset -f realpath
+    supprimer "$HOME/Documents/precieux" && echo ACCEPTÉ; supprimer "$HOME/.cache/pip" && echo "zone connue : toujours permise"'
+  egal "$status" 0; sans ACCEPTÉ; contient "toujours permise"; egal "$(disparus)" "home/.cache/pip/b"
+}
+
+@test "appli Flatpak renommée par une mise à jour, ou abîmée : ses données restent ; une vraie désinstallée part" {
+  a="$R/home/.local/share/flatpak/app"; mkdir -p "$a/org.app.Installee/x86_64/stable/active" "$a/org.app.Abimee"
+  printf 'previous-ids\0\0\0\0org.app.Ancienne\0\021\0as' >"$a/org.app.Installee/x86_64/stable/active/deploy"      # extrait d'un vrai fichier
+  for i in Ancienne Ancien Abimee; do gros "$R/home/.var/app/org.app.$i/data/sauvegarde"; done
+  run bac oui -- 'bash $S --nettoyer'
+  egal "$status" 0; contient "Gardé : ~/.var/app/org.app.Abimee (appli installée mais abîmée"
+  contient "Gardé : ~/.var/app/org.app.Ancienne (une mise à jour a renommé cette appli en org.app.Installee"
+  [[ -f "$R/home/.var/app/org.app.Ancienne/data/sauvegarde" && -f "$R/home/.var/app/org.app.Abimee/data/sauvegarde" ]]
+  [[ ! -e "$R/home/.var/app/org.app.Ancien" && ! -e "$R/home/.var/app/org.vieille.Appli" ]]      # « Ancien » : un nom seulement ressemblant
+}
+
+@test "un json.py ou un urllib.py dans le dossier courant n'est pas exécuté" {
+  mkdir "$R/home/clic"; for m in json urllib; do echo 'open("/home/testeur/EXECUTE", "w")' >"$R/home/clic/$m.py"; done
+  run bac oui -- 'cd ~/clic && bash $S --nettoyer'
+  egal "$status" 0; [[ ! -e "$R/home/EXECUTE" ]]; contient "● actuel (celui qui tourne)"; contient "iso/vieux disque.iso"
+}

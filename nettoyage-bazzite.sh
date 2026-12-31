@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  nettoyage-bazzite.sh — Analyse et nettoyage PRUDENT d'un PC sous Bazzite
-#  Version 1.3.6 — 2026-12-26
+#  Version 1.3.7 — 2026-12-31
 # =============================================================================
 #  Bazzite est une distribution « atomique » (Fedora Atomic + rpm-ostree) :
 #  le système (/usr) est une image en lecture seule, donc on ne nettoie PAS
@@ -26,7 +26,7 @@
 
 set -uo pipefail   # -u : erreur si variable non définie ; pipefail : une erreur dans un pipe est remontée
 shopt -s nullglob  # un motif comme dossier/* qui ne trouve rien donne une liste vide (et pas le texte du motif)
-VERSION_SCRIPT="1.3.6"
+VERSION_SCRIPT="1.3.7"
 
 # ---------------------------------------------------------------------------
 # Aide et choix du mode
@@ -49,7 +49,8 @@ réparation Flatpak système) ; Flatpak peut aussi ouvrir sa propre fenêtre
 d'authentification pour les applis installées « pour tout le système ».
 Ferme tes jeux et tes applis avant de nettoyer.
 Code de sortie : 0 = tout va bien, 1 = le script n'a pas démarré (option refusée,
-lancé en root), 2 = au moins une étape acceptée n'a pas abouti (listée au Bilan).
+lancé en root), 2 = au moins une étape acceptée n'a pas abouti (listée au Bilan),
+130 = arrêté avec Ctrl+C.
 Astuce : ./nettoyage-bazzite.sh | tee rapport.txt  → garde une copie du rapport.
 EOF
 }
@@ -183,7 +184,11 @@ ajouter_unique() {
 # si la cible est un lien symbolique, on supprime le lien, jamais ce vers quoi il pointe.
 HOME_REEL=$(realpath -- "$HOME")
 ZONES_AUTORISEES=()
-autoriser_zone() { ajouter_unique ZONES_AUTORISEES "$(realpath -m -- "$1")"; }
+autoriser_zone() {
+  local z
+  z=$(realpath -m -- "$1")
+  [[ "$z" == /?* ]] && ajouter_unique ZONES_AUTORISEES "$z"      # vide (realpath en échec) ou « / » : tout le disque serait autorisé
+}
 for _z in "$HOME_REEL/.cache" "$HOME_REEL/.npm" "$HOME_REEL/.cargo/registry" \
           "$HOME_REEL/.nv" "$HOME_REEL/.var/app" "$HOME_REEL/.local/share/Trash"; do
   autoriser_zone "$_z"
@@ -217,16 +222,17 @@ chemin_dangereux() {
 }
 
 # Le dossier $1 contient-il des jeux Steam ou des versions de Proton ?
+# Cherché à toute profondeur : dans une bouteille de Bottles, « steamapps » est 8 niveaux plus bas.
 # Exception : beaucoup de préfixes Proton ont un « steamapps » (dans pfx/drive_c/...) réduit à un minuscule
 # libraryfolders.vdf. Aucun jeu dedans : le compter rendait ces préfixes impossibles à supprimer.
 # Majuscules ignorées : le Steam de Windows a longtemps nommé ce dossier « SteamApps ».
 contient_steam() {
   local s
   while IFS= read -r -d '' s; do
-    if [[ "${s,,}" == */pfx/drive_c/*/steamapps && -r "$s" && -x "$s" \
+    if [[ "${s,,}" == */drive_c/*/steamapps && -r "$s" && -x "$s" \
           && -z "$(find "$s" -mindepth 1 ! -iname libraryfolders.vdf -print -quit 2>/dev/null)" ]]; then continue; fi
     return 0
-  done < <(find "$1" -maxdepth 6 -type d \( -iname steamapps -o -iname compatibilitytools.d \) -print0 2>/dev/null)
+  done < <(find "$1" -type d \( -iname steamapps -o -iname compatibilitytools.d \) -print0 2>/dev/null)
   return 1
 }
 
@@ -306,6 +312,20 @@ steam_ouvert() { pgrep -x steam >/dev/null 2>&1 || pgrep -f '(ubuntu12_32|steamr
 # Liste des applis Flatpak installées (identifiants de type org.exemple.App), une par ligne
 liste_flatpak() {
   flatpak list --app --columns=application 2>/dev/null | grep -E '^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$' || true
+}
+
+# Dit pourquoi garder ~/.var/app/$1 quand « flatpak list » ne donne pas ce nom ; rien, et 1, si l'appli est bien désinstallée.
+#  - Appli renommée par une mise à jour : ses données ne passent sous le nouveau nom qu'à son premier lancement. D'ici là,
+#    seul le fichier « deploy » de la nouvelle cite l'ancien nom (-z : les textes y sont séparés par des octets nuls).
+#  - Appli abîmée : « flatpak list » la saute sans rien dire, mais son dossier d'installation est encore là.
+encore_installee() {
+  local base f
+  for base in /var/lib/flatpak/app "$HOME_REEL/.local/share/flatpak/app"; do
+    if [[ -e "$base/$1" ]]; then echo "appli installée mais abîmée : « flatpak list » ne la voit plus"; return 0; fi
+    f=$(grep -lzxsF -- "$1" /dev/null "$base"/*/*/*/active/deploy | head -n1)      # /dev/null : sans aucun fichier, grep lirait le clavier
+    if [[ -n "$f" ]]; then f=${f#"$base"/}; echo "une mise à jour a renommé cette appli en ${f%%/*}, qui reprend ces données à son premier lancement"; return 0; fi
+  done
+  return 1
 }
 
 # Applis Flatpak en cours d'exécution (une par ligne ; une appli peut apparaître plusieurs fois)
@@ -444,7 +464,8 @@ section_maj() {
 # 1. Système de base : rpm-ostree
 # =============================================================================
 # Petit programme Python (python3 est présent sur Bazzite) qui lit l'état
-# rpm-ostree au format JSON et l'affiche lisiblement.
+# rpm-ostree au format JSON et l'affiche lisiblement. Partout, « python3 -I » : sans -I, un fichier json.py
+# qui se trouve dans le dossier courant (celui où tu fais un clic droit dans Dolphin) serait exécuté.
 # Dernière ligne = « @@ nb_déploiements nb_épinglés nb_secours ».
 PY_DEPLOIEMENTS=$(cat <<'PY'
 import json, sys
@@ -483,7 +504,7 @@ section_systeme() {
 
   local sortie="" pin=0 secours=0 _
   if existe python3; then
-    sortie=$(rpm-ostree status --json 2>/dev/null | python3 -c "$PY_DEPLOIEMENTS" 2>/dev/null) || sortie=""
+    sortie=$(rpm-ostree status --json 2>/dev/null | python3 -I -c "$PY_DEPLOIEMENTS" 2>/dev/null) || sortie=""
   fi
   if [[ -n "$sortie" ]]; then
     read -r _ _ pin secours <<<"$(tail -n1 <<<"$sortie")"
@@ -569,7 +590,8 @@ section_flatpak() {
   fi
 
   # --- Données laissées dans ~/.var/app par des applis désinstallées
-  local -a orphelins=() vides=() steam_gardes=()
+  local -a orphelins=() vides=() steam_gardes=() gardees=()
+  local raison
   local -A taille=()
   total=0
   for d in "$HOME_REEL"/.var/app/*/; do
@@ -578,6 +600,7 @@ section_flatpak() {
     # Dossier sans aucun fichier (au plus des sous-dossiers vides) : rien à perdre ni à gagner, on ne demande rien.
     # L'intégration navigateur de Plasma en recrée un par navigateur Flatpak connu (Edge, Chromium...) à chaque connexion.
     if [[ -z "$(find "$d" -mindepth 1 ! -type d -print -quit 2>/dev/null)" ]]; then vides+=("$id"); continue; fi
+    if raison=$(encore_installee "$id"); then gardees+=("$id ($raison)"); continue; fi
     # Jeux ou versions de Proton dedans (ex : ancien Steam Flatpak) : le garde-fou de supprimer() refuserait, on ne demande donc rien
     if contient_steam "$d"; then
       steam_gardes+=("$id"); continue
@@ -587,6 +610,7 @@ section_flatpak() {
   if (( ${#vides[@]} )); then
     info "${#vides[@]} dossier(s) vide(s) d'applis désinstallées ignoré(s) dans ~/.var/app : aucun fichier dedans (Plasma en recrée un par navigateur Flatpak à chaque connexion)."
   fi
+  for id in "${gardees[@]}"; do info "Gardé : ~/.var/app/$id."; done
   for id in "${steam_gardes[@]}"; do
     info "Gardé : ~/.var/app/$id (appli désinstallée, mais il contient des jeux Steam ou des versions de Proton : à trier à la main)."
   done
@@ -769,10 +793,11 @@ section_journaux() {
 # =============================================================================
 # Format : seuil|chemin|explication. Uniquement des caches qui se recréent tout seuls.
 # Seuil (en Mio) : en dessous, on n'y touche pas. Les caches de shaders GPU ne sont proposés qu'au-delà de
-# 1 Gio : Mesa les plafonne lui-même à cette taille (MESA_SHADER_CACHE_MAX_SIZE, 1G par défaut) en retirant
-# les plus anciens. Les vider plus tôt ne fait que ramener des saccades en jeu : en 1.2, avec un seuil de
-# 256 Mio, ~/.cache/mesa_shader_cache était vidé à chaque passage et revenait à 400 Mo en deux jours.
-SEUIL_GPU=1024
+# 1,5 Gio : Mesa les plafonne lui-même à 1 Gio (MESA_SHADER_CACHE_MAX_SIZE, 1G par défaut) en retirant les plus
+# anciens. Les vider plus tôt ne fait que ramener des saccades en jeu : en 1.2, avec un seuil de 256 Mio,
+# ~/.cache/mesa_shader_cache était vidé à chaque passage et revenait à 400 Mo en deux jours. Un seuil de 1 Gio
+# ne suffit pas : Mesa ne compte pas son index (2 Mio), donc un cache simplement plein peut le dépasser.
+SEUIL_GPU=1536
 CACHES_SURS=(
   "1|$HOME_REEL/.cache/thumbnails|miniatures d'images et de vidéos (recréées à l'affichage)"
   "$SEUIL_GPU|$HOME_REEL/.cache/mesa_shader_cache|shaders GPU compilés par Mesa (recréés ; petites saccades au 1er lancement)"
@@ -838,7 +863,7 @@ section_caches() {
 # Sans python3, ils restent tels quels.
 decoder_url() {
   if existe python3; then
-    python3 -c 'import sys, urllib.parse
+    python3 -I -c 'import sys, urllib.parse
 for l in sys.stdin: print(urllib.parse.unquote(l.rstrip("\n")).replace("\n", "?"))' 2>/dev/null
   else
     cat
@@ -1256,7 +1281,21 @@ annoncer_mode() {
   esac
 }
 
+# Ctrl+C arrête tout. Sans ce piège, bash passe à l'étape suivante quand la commande interrompue finit d'elle-même
+# (ujust et brew rendent 130) au lieu d'être tuée par le signal.
+interrompre() {
+  printf '\n'
+  alerte "Interrompu (Ctrl+C) : le script s'arrête ici."
+  if [[ "$(etat_service uupd-manual.service)$(etat_service uupd.service)" == *activating* ]]; then
+    info "La mise à jour du système, elle, continue toute seule en arrière-plan."
+  fi
+  journaliser "INTERROMPU (Ctrl+C)"
+  [[ -n "$LOG" && -s "$LOG" ]] && info "Ce qui a été fait avant : $(court "$LOG")"
+  exit 130
+}
+
 principal() {
+  trap interrompre INT
   local _os _ver _p _m _apres _gain _e
   local -a MONTAGES=()
   decouvrir_steam
