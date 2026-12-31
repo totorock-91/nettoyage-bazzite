@@ -124,3 +124,11 @@ mnt/disque/.Trash-1000/info/vieux.iso.trashinfo"
   run bac oui ETAT=activating -- 'setsid -w env --default-signal=INT bash $S --nettoyer; r=$?; cat "$HOME"/.local/state/nettoyage-bazzite/*.log; exit $r'
   egal "$status" 130; contient "Interrompu (Ctrl+C)"; contient "continue toute seule"; contient "INTERROMPU"; egal "$(disparus)" ""
 }
+
+@test "cache de shaders Mesa simplement plein : gardé ; bien au-dessus de son plafond : vidé" {
+  gros "$R/home/.cache/mesa_shader_cache/00/s"
+  printf '#!/bin/bash\n[[ "${@: -1}" == */mesa_shader_cache ]] && { printf "%%s\\tx\\n" "$TAILLE"; exit; }\nexec /usr/bin/du "$@"\n' >"$R/faux/du"; chmod 755 "$R/faux/du"
+  run bac rien TAILLE=1075838976 -- 'bash $S --auto'      # 1 Gio de shaders, et 2 Mio d'index que Mesa ne compte pas
+  contient "Caches de shaders GPU gardés"; [[ -f "$R/home/.cache/mesa_shader_cache/00/s" ]]
+  run bac rien TAILLE=1700000000 -- 'bash $S --auto'; [[ ! -e "$R/home/.cache/mesa_shader_cache/00/s" ]]
+}

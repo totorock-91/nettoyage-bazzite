@@ -788,10 +788,11 @@ section_journaux() {
 # =============================================================================
 # Format : seuil|chemin|explication. Uniquement des caches qui se recréent tout seuls.
 # Seuil (en Mio) : en dessous, on n'y touche pas. Les caches de shaders GPU ne sont proposés qu'au-delà de
-# 1 Gio : Mesa les plafonne lui-même à cette taille (MESA_SHADER_CACHE_MAX_SIZE, 1G par défaut) en retirant
-# les plus anciens. Les vider plus tôt ne fait que ramener des saccades en jeu : en 1.2, avec un seuil de
-# 256 Mio, ~/.cache/mesa_shader_cache était vidé à chaque passage et revenait à 400 Mo en deux jours.
-SEUIL_GPU=1024
+# 1,5 Gio : Mesa les plafonne lui-même à 1 Gio (MESA_SHADER_CACHE_MAX_SIZE, 1G par défaut) en retirant les plus
+# anciens. Les vider plus tôt ne fait que ramener des saccades en jeu : en 1.2, avec un seuil de 256 Mio,
+# ~/.cache/mesa_shader_cache était vidé à chaque passage et revenait à 400 Mo en deux jours. Un seuil de 1 Gio
+# ne suffit pas : Mesa ne compte pas son index (2 Mio), donc un cache simplement plein peut le dépasser.
+SEUIL_GPU=1536
 CACHES_SURS=(
   "1|$HOME_REEL/.cache/thumbnails|miniatures d'images et de vidéos (recréées à l'affichage)"
   "$SEUIL_GPU|$HOME_REEL/.cache/mesa_shader_cache|shaders GPU compilés par Mesa (recréés ; petites saccades au 1er lancement)"
